@@ -25,3 +25,7 @@ __pycache__/
 *.njsproj
 *.sln
 *.sw?
+
+# database (local SQLite files; schema.sql / seed.sql stay tracked)
+*.sqlite
+*.db

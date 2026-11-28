@@ -15,6 +15,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from database import DATABASE_PATH, DatabasePath, initialize_database
 from schemas import PaymentCreate
+from messaging import ShipmentRequestPublisher
 import payments_service
 from events import close_producer
 
@@ -31,6 +32,7 @@ def create_app(
     database_path: Optional[DatabasePath] = None,
     orders_url: Optional[str] = None,
     http_transport: Optional[httpx.AsyncBaseTransport] = None,
+    shipment_publisher: Optional[ShipmentRequestPublisher] = None,
 ) -> FastAPI:
 
     resolved_database_path = Path(database_path or DATABASE_PATH)
@@ -56,13 +58,17 @@ def create_app(
             ),
             transport=http_transport,
         )
-
+        # Lab 4: RabbitMQ producer (connects lazily on the first payment).
+        application.state.shipment_publisher = (
+            shipment_publisher or ShipmentRequestPublisher()
+        )
         try:
             yield
 
         finally:
             close_producer()
             await application.state.http_client.aclose()
+            application.state.shipment_publisher.close()
 
     application = FastAPI(
         title="Payments Service",
@@ -211,6 +217,7 @@ def create_app(
             application.state.orders_url,
             body.orderId.strip(),
             body.method.strip(),
+            application.state.shipment_publisher,
         )
 
         if error:

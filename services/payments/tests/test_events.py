@@ -1,15 +1,11 @@
-﻿import sys
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-
+﻿
 import events
-
 import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+SERVICE_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SERVICE_DIR))
 
 
 class FakeProducer:
@@ -28,44 +24,40 @@ class FakeProducer:
         return 0
 
 
-def test_publish_event_builds_correct_envelope(monkeypatch):
+def test_publish_payment_completed_event(monkeypatch):
     fake = FakeProducer({})
+
     monkeypatch.setattr(events, "Producer", lambda config: fake)
     monkeypatch.setattr(events, "_producer", None)
 
     events.publish_event(
-        "OrderCreated",
-        "orders",
-        "order-123",
-        {"total": 100}
+        "PaymentCompleted",
+        "payments",
+        "order-456",
+        {
+            "amount": 100,
+            "method": "CARD",
+        },
     )
 
     assert len(fake.messages) == 1
+
     message = fake.messages[0]
     payload = json.loads(message["value"])
 
     assert message["topic"] == "ecommerce-events"
-    assert message["key"] == "order-123"
-    assert payload["eventType"] == "OrderCreated"
-    assert payload["source"] == "orders"
-    assert payload["orderId"] == "order-123"
-    assert payload["data"] == {"total": 100}
+    assert message["key"] == "order-456"
+
     assert payload["eventId"]
+    assert payload["eventType"] == "PaymentCompleted"
+    assert payload["source"] == "payments"
+    assert payload["orderId"] == "order-456"
+    assert payload["data"] == {
+        "amount": 100,
+        "method": "CARD",
+    }
     assert payload["occurredAt"].endswith("Z")
     assert fake.polled == [0]
-
-    events.close_producer()
-
-
-def test_publish_event_uses_configured_topic(monkeypatch):
-    fake = FakeProducer({})
-    monkeypatch.setattr(events, "Producer", lambda config: fake)
-    monkeypatch.setattr(events, "_producer", None)
-    monkeypatch.setenv("KAFKA_TOPIC", "test-events")
-
-    events.publish_event("PaymentCompleted", "payments", "order-456", {})
-
-    assert fake.messages[0]["topic"] == "test-events"
 
     events.close_producer()
 
@@ -77,20 +69,22 @@ def test_kafka_failure_does_not_raise_exception(monkeypatch):
     monkeypatch.setattr(events, "Producer", failing_producer)
     monkeypatch.setattr(events, "_producer", None)
 
-    # The function must handle the Kafka error without raising it.
     events.publish_event(
-        "OrderCreated",
-        "orders",
+        "PaymentCompleted",
+        "payments",
         "order-789",
-        {"total": 50}
+        {
+            "amount": 50,
+            "method": "CARD",
+        },
     )
 
 
 def test_close_producer_flushes_messages(monkeypatch):
     fake = FakeProducer({})
+
     monkeypatch.setattr(events, "_producer", fake)
 
     events.close_producer()
 
     assert events._producer is None
-

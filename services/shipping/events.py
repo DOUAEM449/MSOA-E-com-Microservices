@@ -1,17 +1,20 @@
+
 import json
 import logging
 import os
 import uuid
 from datetime import datetime, timezone
 
-from confluent_kafka import Producer
-
 logger = logging.getLogger("shipping.kafka")
 
 KAFKA_BOOTSTRAP_SERVERS = os.environ.get(
-    "KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"
+    "KAFKA_BOOTSTRAP_SERVERS",
+    "localhost:9092",
 )
-KAFKA_TOPIC = os.environ.get("KAFKA_TOPIC", "ecommerce-events")
+KAFKA_TOPIC = os.environ.get(
+    "KAFKA_TOPIC",
+    "ecommerce-events",
+)
 
 _producer = None
 
@@ -21,6 +24,8 @@ def _get_producer():
     global _producer
 
     if _producer is None:
+        from confluent_kafka import Producer
+
         _producer = Producer({
             "bootstrap.servers": KAFKA_BOOTSTRAP_SERVERS,
         })
@@ -40,7 +45,12 @@ def _delivery_report(err, message):
         )
 
 
-def publish_event(event_type: str, source: str, order_id: str, data: dict):
+def publish_event(
+    event_type: str,
+    source: str,
+    order_id: str,
+    data: dict,
+):
     """
     Publish an event without blocking the HTTP request.
     Kafka failures must not interrupt the Shipping service.
@@ -49,9 +59,11 @@ def publish_event(event_type: str, source: str, order_id: str, data: dict):
         "eventId": str(uuid.uuid4()),
         "eventType": event_type,
         "source": source,
-        "occurredAt": datetime.now(timezone.utc)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z"),
+        "occurredAt": (
+            datetime.now(timezone.utc)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        ),
         "orderId": order_id,
         "data": data,
     }
@@ -90,6 +102,9 @@ def close_producer():
                     remaining,
                 )
         except Exception as exc:
-            logger.warning("Error while closing Kafka producer: %s", exc)
+            logger.warning(
+                "Error while closing Kafka producer: %s",
+                exc,
+            )
         finally:
             _producer = None

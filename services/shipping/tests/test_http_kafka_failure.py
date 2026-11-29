@@ -1,7 +1,4 @@
-
-import shipping_service
-import main
-import events
+﻿
 import sqlite3
 import sys
 from pathlib import Path
@@ -10,6 +7,10 @@ from fastapi.testclient import TestClient
 
 SERVICE_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVICE_DIR))
+
+import events
+import main
+import shipping_service
 
 
 class NoopConsumer:
@@ -54,7 +55,7 @@ def test_create_shipment_succeeds_when_kafka_is_down(
     monkeypatch.setattr(
         shipping_service,
         "get_db",
-        temporary_get_db,
+        temporary_get_db
     )
 
     # 2. Simulate an existing PAID order.
@@ -64,7 +65,7 @@ def test_create_shipment_succeeds_when_kafka_is_down(
     monkeypatch.setattr(
         shipping_service,
         "_fetch_order",
-        fake_fetch_order,
+        fake_fetch_order
     )
 
     # 3. Simulate Kafka being unavailable.
@@ -75,16 +76,15 @@ def test_create_shipment_succeeds_when_kafka_is_down(
     monkeypatch.setattr(
         events,
         "_get_producer",
-        failing_producer,
+        failing_producer
     )
 
-    # 4. Prevent a real RabbitMQ consumer from starting.
-    # This is harmless if the current main.py has no ShippingConsumer.
+    # 4. Prevent a real consumer from starting.
     monkeypatch.setattr(
         main,
         "ShippingConsumer",
         NoopConsumer,
-        raising=False,
+        raising=False
     )
 
     # 5. Send the HTTP request.
@@ -100,7 +100,7 @@ def test_create_shipment_succeeds_when_kafka_is_down(
     with TestClient(main.app) as client:
         response = client.post(
             "/api/shipments",
-            json=payload,
+            json=payload
         )
 
     # 6. HTTP creation must succeed despite Kafka failure.
@@ -112,14 +112,16 @@ def test_create_shipment_succeeds_when_kafka_is_down(
 
     # 7. Verify that the shipment was saved in SQLite.
     conn = temporary_get_db()
+
     try:
         row = conn.execute(
             "SELECT * FROM shipments WHERE order_id = ?",
-            ("order-kafka-test",),
+            ("order-kafka-test",)
         ).fetchone()
 
         assert row is not None
         assert row["status"] == "PREPARING"
+
     finally:
         conn.close()
 

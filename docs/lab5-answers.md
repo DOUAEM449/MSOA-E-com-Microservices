@@ -167,11 +167,36 @@ _À compléter._
 
 #### Q2. Découverte côté client ou côté intermédiaire (Amal)
 
-_À compléter._
+Il existe deux approches principales pour effectuer la découverte des services :
+
+**Client-side Discovery :** le client consulte directement le Service Registry afin d'obtenir l'adresse du service demandé. Il choisit ensuite une instance et lui envoie sa requête. Cette approche donne au client la responsabilité de la découverte et du choix de l'instance, mais elle augmente sa complexité et son couplage avec l'infrastructure.
+
+**Server-side Discovery :** le client envoie sa requête à un intermédiaire, comme l'API Gateway. La Gateway consulte le Service Registry, récupère l'adresse du service demandé et lui transmet la requête. Le client n'a donc pas besoin de connaître les adresses des microservices ni de gérer leur découverte.
+
+**Choix retenu : Server-side Discovery.**
+
+Nous avons retenu cette approche parce que notre frontend communique déjà avec un point d'entrée unique : l'API Gateway sur le port 8080. La découverte dynamique est ainsi centralisée dans la Gateway. Le frontend et les microservices clients n'ont pas besoin d'implémenter leur propre mécanisme de découverte.
 
 #### Q3. Conception du mécanisme d'enregistrement et de découverte (Amal)
 
-_À compléter._
+Notre conception repose sur un Service Registry en mémoire qui associe un nom logique à l'adresse réseau actuelle d'un microservice.
+
+Le mécanisme fonctionne en plusieurs étapes :
+
+1. **Enregistrement :** chaque service ou script d'enregistrement transmet son nom logique et son adresse au Registry, à l'aide de l'endpoint `POST /registry/register`.
+2. **Stockage :** le Registry conserve les correspondances entre les noms logiques et les adresses réseau. L'endpoint `GET /registry/services` permet de consulter les services enregistrés.
+3. **Découverte :** lorsqu'une requête arrive, l'API Gateway identifie le nom logique correspondant à la route, puis consulte le Registry pour obtenir l'adresse actuelle du service.
+4. **Transmission :** si le service est enregistré, la Gateway transmet la requête à son adresse.
+5. **Gestion des erreurs :** si le service n'est pas enregistré, la Gateway retourne HTTP 503 Service Unavailable.
+
+Cette conception permet de déplacer un microservice ou de modifier son adresse sans modifier les règles de routage ni le code du frontend.
+
+**Améliorations possibles :**
+
+- Ajouter un mécanisme de heartbeat et de TTL pour détecter les instances indisponibles.
+- Ajouter une persistance pour conserver les enregistrements après un redémarrage.
+- Prendre en charge plusieurs instances d'un même service avec un mécanisme de load balancing.
+- Pour une architecture plus importante, utiliser une solution dédiée comme Consul ou Eureka.
 
 ### PART II · Registry (Imane)
 
@@ -183,7 +208,55 @@ _À compléter._
 
 #### 5a–5e
 
-_À compléter._
+5a. Résolution dynamique des adresses
+
+Nous avons ajouté un mécanisme de découverte dynamique dans le module services/api-gateway/discovery.py.
+
+La fonction resolve() reçoit le nom logique du service ainsi que les informations du Registry. Elle retourne l'adresse actuellement enregistrée, sans dépendre d'une adresse IP ou d'un port codé directement dans la logique de résolution.
+
+La Gateway doit utiliser cette résolution à chaque requête, avant de transmettre la demande au service concerné.
+
+Fichier concerné : services/api-gateway/discovery.py.
+
+5b. Gestion d'un service non enregistré
+
+Lorsqu'un client demande un service qui ne figure pas dans le Registry, la fonction de résolution ne retourne aucune adresse (None).
+
+Dans ce cas, la Gateway doit arrêter le traitement et retourner :
+
+Code HTTP : 503 Service Unavailable
+
+Message : <nom-du-service> is not registered
+
+Aucune requête ne doit être transmise à un service non enregistré.
+
+5c. Enregistrement et vérification de Catalog sur le port 8082
+
+Nous enregistrons le service Catalog dans le Registry avec le nom logique catalog-service et l'adresse http://127.0.0.1:8082.
+
+Nous vérifions ensuite l'enregistrement avec GET /registry/services, puis nous envoyons une requête à Catalog à travers la Gateway.
+
+Résultat observé : [à compléter après exécution].
+
+5d. Déplacement de Catalog vers le port 9192
+
+Nous relançons le service Catalog sur le port 9192, puis nous mettons à jour son adresse dans le Registry avec une nouvelle requête POST /registry/register.
+
+La nouvelle adresse enregistrée est http://127.0.0.1:9192.
+
+L'ancienne adresse ne doit plus être utilisée par la Gateway après la mise à jour du Registry.
+
+Résultat observé : [à compléter après exécution].
+
+5e. Vérification de la découverte dynamique
+
+Après la mise à jour du Registry, nous envoyons à nouveau la même requête à travers l'API Gateway.
+
+La Gateway doit récupérer la nouvelle adresse de Catalog et transmettre la requête vers le port 9192, sans modification du frontend ni des règles de routage.
+
+Résultat observé : [à compléter après exécution].
+
+Cette vérification démontre l'intérêt de la découverte dynamique : le changement d'adresse d'un microservice est pris en compte à partir du Registry, sans modifier les clients.
 
 ### Q6. Le pattern qui aurait évité les valeurs codées en dur (Douae)
 

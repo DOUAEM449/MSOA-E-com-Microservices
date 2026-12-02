@@ -20,7 +20,6 @@ from fastapi.responses import JSONResponse
 
 import config
 import proxy
-import registry
 import routes
 
 ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
@@ -51,7 +50,6 @@ def create_app(
 
     app = FastAPI(title="API Gateway", version="1.0.0", lifespan=lifespan)
     app.state.services = dict(services) if services is not None else config.static_services()
-    app.state.registry = registry.Registry()
 
     # ── Middlewares (Problem 3) ─────────────────────────────────
     # Starlette runs the LAST added middleware FIRST, so add them in this order:
@@ -64,7 +62,7 @@ def create_app(
     async def health():
         return {"status": "UP", "service": "api-gateway"}
 
-    app.include_router(registry.router)
+    # Imane (Problem 2): app.include_router(registry.router)  -> /registry/register, /registry/services
 
     # ── Catch-all: everything else is routed to a service ───────
 

@@ -163,18 +163,7 @@ _À compléter._
 
 #### Q1. Liste statique vs registry (Imane)
 
-Une **liste statique** associe chaque nom logique à une adresse fournie au démarrage. Elle est
-simple à configurer et à diagnostiquer, sans étape d’enregistrement. Elle convient aux services
-dont les adresses sont stables. Si Catalog passe du port 8082 au port 9192, il faut mettre à jour
-la configuration et la recharger dans chaque Gateway concernée. Une Gateway qui conserve
-l’ancienne configuration continue d’appeler le port 8082.
-
-Un **registre dynamique** permet de publier la nouvelle adresse sous le même nom logique. Dès que
-la Gateway utilise le registre pour résoudre chaque requête, elle peut appeler Catalog sur le
-port 9192 sans redémarrage ni changement côté frontend. Dans ce LAB, le registre en mémoire est
-propre à chaque processus et se vide au redémarrage. Il faut alors réenregistrer les services.
-Il conserve une seule adresse par nom, et une adresse obsolète peut rester enregistrée puisqu’il
-n’effectue aucun contrôle de disponibilité.
+_À compléter._
 
 #### Q2. Découverte côté client ou côté intermédiaire (Amal)
 

@@ -1,3 +1,4 @@
+
 import json
 import logging
 import os
@@ -7,9 +8,13 @@ from datetime import datetime, timezone
 logger = logging.getLogger("shipping.kafka")
 
 KAFKA_BOOTSTRAP_SERVERS = os.environ.get(
-    "KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"
+    "KAFKA_BOOTSTRAP_SERVERS",
+    "localhost:9092",
 )
-KAFKA_TOPIC = os.environ.get("KAFKA_TOPIC", "ecommerce-events")
+KAFKA_TOPIC = os.environ.get(
+    "KAFKA_TOPIC",
+    "ecommerce-events",
+)
 
 _producer = None
 
@@ -40,7 +45,12 @@ def _delivery_report(err, message):
         )
 
 
-def publish_event(event_type: str, source: str, order_id: str, data: dict):
+def publish_event(
+    event_type: str,
+    source: str,
+    order_id: str,
+    data: dict,
+):
     """
     Publish an event without blocking the HTTP request.
     Kafka failures must not interrupt the Shipping service.
@@ -49,9 +59,11 @@ def publish_event(event_type: str, source: str, order_id: str, data: dict):
         "eventId": str(uuid.uuid4()),
         "eventType": event_type,
         "source": source,
-        "occurredAt": datetime.now(timezone.utc)
-        .isoformat(timespec="milliseconds")
-        .replace("+00:00", "Z"),
+        "occurredAt": (
+            datetime.now(timezone.utc)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        ),
         "orderId": order_id,
         "data": data,
     }
@@ -90,6 +102,9 @@ def close_producer():
                     remaining,
                 )
         except Exception as exc:
-            logger.warning("Error while closing Kafka producer: %s", exc)
+            logger.warning(
+                "Error while closing Kafka producer: %s",
+                exc,
+            )
         finally:
             _producer = None

@@ -225,7 +225,7 @@ Nous avons ajouté un mécanisme de découverte dynamique dans le module service
 
 La fonction resolve() reçoit le nom logique du service ainsi que les informations du Registry. Elle retourne l'adresse actuellement enregistrée, sans dépendre d'une adresse IP ou d'un port codé directement dans la logique de résolution.
 
-La Gateway doit utiliser cette résolution à chaque requête, avant de transmettre la demande au service concerné.
+La Gateway utilise cette résolution à chaque requête, avant de transmettre la demande au service concerné.
 
 Fichier concerné : services/api-gateway/discovery.py.
 
@@ -241,13 +241,18 @@ Message : <nom-du-service> is not registered
 
 Aucune requête ne doit être transmise à un service non enregistré.
 
+Résultat observé au démarrage : `GET /registry/services` renvoie `{}` et `GET /products` renvoie
+`503 {"error":"catalog-service is not registered"}`. [Capture 5b](lab5-evidence/amal/5b-catalog-unregistered.png).
+
 5c. Enregistrement et vérification de Catalog sur le port 8082
 
 Nous enregistrons le service Catalog dans le Registry avec le nom logique catalog-service et l'adresse http://127.0.0.1:8082.
 
 Nous vérifions ensuite l'enregistrement avec GET /registry/services, puis nous envoyons une requête à Catalog à travers la Gateway.
 
-Résultat observé : [à compléter après exécution].
+Résultat observé : le POST et la consultation du registre renvoient HTTP 200. La consultation
+confirme le port 8082 et `GET /products` via la Gateway renvoie HTTP 200 avec la même liste qu'en
+accès direct. [Capture 5c](lab5-evidence/amal/5c-catalog-8082.png).
 
 5d. Déplacement de Catalog vers le port 9192
 
@@ -257,7 +262,9 @@ La nouvelle adresse enregistrée est http://127.0.0.1:9192.
 
 L'ancienne adresse ne doit plus être utilisée par la Gateway après la mise à jour du Registry.
 
-Résultat observé : [à compléter après exécution].
+Résultat observé avant le réenregistrement : Catalog répond HTTP 200 en direct sur 9192.
+Le registre conserve le port 8082 et `GET /products` via la Gateway renvoie
+`502 {"error":"catalog-service is unreachable"}`. [Capture 5d](lab5-evidence/amal/5d-catalog-stale-address.png).
 
 5e. Vérification de la découverte dynamique
 
@@ -265,7 +272,10 @@ Après la mise à jour du Registry, nous envoyons à nouveau la même requête �
 
 La Gateway doit récupérer la nouvelle adresse de Catalog et transmettre la requête vers le port 9192, sans modification du frontend ni des règles de routage.
 
-Résultat observé : [à compléter après exécution].
+Résultat observé : le POST remplace l'adresse enregistrée par celle du port 9192.
+La même requête `GET /products` renvoie HTTP 200 et la même liste qu'en accès direct sur 9192.
+Le processus Uvicorn de la Gateway a gardé le même PID pendant les quatre étapes.
+[Capture 5e](lab5-evidence/amal/5e-catalog-reregistered-9192.png).
 
 Cette vérification démontre l'intérêt de la découverte dynamique : le changement d'adresse d'un microservice est pris en compte à partir du Registry, sans modifier les clients.
 

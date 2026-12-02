@@ -163,7 +163,18 @@ _À compléter._
 
 #### Q1. Liste statique vs registry (Imane)
 
-_À compléter._
+Une **liste statique** associe chaque nom logique à une adresse fournie au démarrage. Elle est
+simple à configurer et à diagnostiquer, sans étape d’enregistrement. Elle convient aux services
+dont les adresses sont stables. Si Catalog passe du port 8082 au port 9192, il faut mettre à jour
+la configuration et la recharger dans chaque Gateway concernée. Une Gateway qui conserve
+l’ancienne configuration continue d’appeler le port 8082.
+
+Un **registre dynamique** permet de publier la nouvelle adresse sous le même nom logique. Dès que
+la Gateway utilise le registre pour résoudre chaque requête, elle peut appeler Catalog sur le
+port 9192 sans redémarrage ni changement côté frontend. Dans ce LAB, le registre en mémoire est
+propre à chaque processus et se vide au redémarrage. Il faut alors réenregistrer les services.
+Il conserve une seule adresse par nom, et une adresse obsolète peut rester enregistrée puisqu’il
+n’effectue aucun contrôle de disponibilité.
 
 #### Q2. Découverte côté client ou côté intermédiaire (Amal)
 
@@ -230,33 +241,33 @@ Message : <nom-du-service> is not registered
 
 Aucune requête ne doit être transmise à un service non enregistré.
 
-5c. Enregistrement et vérification de Catalog sur le port 8082
+**5c. Enregistrement et vérification de Catalog sur le port 8082**
 
-Nous enregistrons le service Catalog dans le Registry avec le nom logique catalog-service et l'adresse http://127.0.0.1:8082.
+Nous avons enregistré le service Catalog dans le Registry sous le nom logique `catalog-service`, avec l'adresse `http://127.0.0.1:8082`.
 
-Nous vérifions ensuite l'enregistrement avec GET /registry/services, puis nous envoyons une requête à Catalog à travers la Gateway.
+Nous avons vérifié son enregistrement à l'aide de `GET /registry/services`, puis testé l'accès direct au service et à travers l'API Gateway.
 
-Résultat observé : [à compléter après exécution].
+Résultat observé : les deux requêtes ont retourné HTTP 200 OK avec les mêmes données produits.
 
-5d. Déplacement de Catalog vers le port 9192
+**5d. Déplacement de Catalog vers le port 9192**
 
-Nous relançons le service Catalog sur le port 9192, puis nous mettons à jour son adresse dans le Registry avec une nouvelle requête POST /registry/register.
+Nous avons arrêté Catalog sur le port 8082 et redémarré le même service sur le port 9192.
 
-La nouvelle adresse enregistrée est http://127.0.0.1:9192.
+Ensuite, nous avons mis à jour son adresse dans le Registry à l'aide de `POST /registry/register`.
 
-L'ancienne adresse ne doit plus être utilisée par la Gateway après la mise à jour du Registry.
+La vérification de `GET /registry/services` a confirmé que `catalog-service` était désormais associé à `http://127.0.0.1:9192`.
 
-Résultat observé : [à compléter après exécution].
+**5e. Vérification de la découverte dynamique**
 
-5e. Vérification de la découverte dynamique
+Sans modifier le code de routage de la Gateway ni le frontend, nous avons envoyé une requête `GET /products` à travers la Gateway.
 
-Après la mise à jour du Registry, nous envoyons à nouveau la même requête à travers l'API Gateway.
+Résultats observés :
+- La Gateway a retourné HTTP 200 OK avec les données produits.
+- Les logs du service Catalog sur le port 9192 ont confirmé la réception de `GET /products` avec HTTP 200 OK.
 
-La Gateway doit récupérer la nouvelle adresse de Catalog et transmettre la requête vers le port 9192, sans modification du frontend ni des règles de routage.
+Après ce test, nous avons rétabli l'adresse initiale `http://127.0.0.1:8082` dans le Registry.
 
-Résultat observé : [à compléter après exécution].
-
-Cette vérification démontre l'intérêt de la découverte dynamique : le changement d'adresse d'un microservice est pris en compte à partir du Registry, sans modifier les clients.
+Cette expérience confirme que la Gateway résout dynamiquement l'adresse du service à partir du Registry et prend en compte le changement d'adresse sans modification du client.
 
 ### Q6. Le pattern qui aurait évité les valeurs codées en dur (Douae)
 

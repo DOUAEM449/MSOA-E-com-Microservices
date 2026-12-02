@@ -50,3 +50,26 @@ def test_resolve_removes_trailing_slash():
 
 def test_resolve_empty_registry():
     assert resolve("catalog-service", {}) is None
+
+def test_resolve_empty_service_name():
+    registry = {
+        "catalog-service": "http://127.0.0.1:8082"
+    }
+
+    assert resolve("", registry) is None
+
+
+def test_resolve_empty_address():
+    registry = {
+        "catalog-service": ""
+    }
+
+    assert resolve("catalog-service", registry) is None
+
+
+def test_resolve_none_address():
+    registry = {
+        "catalog-service": None
+    }
+
+    assert resolve("catalog-service", registry) is None

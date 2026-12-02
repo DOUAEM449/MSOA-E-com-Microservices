@@ -1,16 +1,16 @@
+
 """
-Lab 5 — API Gateway (single entry point on port 8080).
+Lab 5 — API Gateway (single entry point).
 
-The frontend talks only to the gateway. For every request the gateway:
-  1. [P3, Salma]  intercepts it and logs the activity to analytics-service,
-  2. [P3, Imane]  refuses GET /activity from a non-desktop device (403),
-  3. [P1, Douae]  finds the logical service from the path (routes.py),
-  4. [P1 static / P2 Amal] resolves that name to an address,
-  5. [P1, Youssef] forwards the request unchanged (proxy.py).
-
-Run: python -m uvicorn main:app --host 127.0.0.1 --port 8080
+The Gateway:
+  1. [P3, Salma] logs request activity to Analytics.
+  2. [P3, Imane] protects GET /activity with DesktopGuardMiddleware.
+  3. [P1, Douae] identifies the logical service from the request path.
+  4. [P2, Imane + Amal] resolves the service through the Registry.
+  5. [P1, Youssef] forwards the request to the resolved service.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Dict, Optional
 
@@ -19,8 +19,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 import config
+import discovery
 import proxy
+import registry
 import routes
+
+from activity import ActivityMiddleware
 
 ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
 
@@ -31,53 +35,121 @@ def create_app(
     timeout: Optional[float] = None,
 ) -> FastAPI:
     """
-    services:  address table (default: config.static_services()).
-    transport: lets the tests replace the network with httpx.MockTransport.
+    services: optional service addresses, useful for tests.
+    transport: allows tests to replace network calls with MockTransport.
     """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # One shared HTTP client (connection pool) for the proxy and Analytics.
+        # Shared HTTP client for Gateway proxy and Analytics.
         app.state.http = httpx.AsyncClient(
             timeout=timeout if timeout is not None else config.UPSTREAM_TIMEOUT,
             transport=transport,
-            follow_redirects=False,  # a redirect goes back to the client unchanged
+            follow_redirects=False,
         )
+
+        # Track background activity requests.
+        app.state.activity_tasks = set()
+
         try:
             yield
         finally:
+            # Finish pending activity requests before closing HTTP client.
+            if app.state.activity_tasks:
+                await asyncio.gather(
+                    *list(app.state.activity_tasks),
+                    return_exceptions=True,
+                )
+
             await app.state.http.aclose()
 
-    app = FastAPI(title="API Gateway", version="1.0.0", lifespan=lifespan)
-    app.state.services = dict(services) if services is not None else config.static_services()
+    app = FastAPI(
+        title="API Gateway",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
 
-    # ── Middlewares (Problem 3) ─────────────────────────────────
-    # Starlette runs the LAST added middleware FIRST, so add them in this order:
-    #   app.add_middleware(DesktopGuardMiddleware)   # Imane, device.py  (runs 2nd)
-    #   app.add_middleware(ActivityMiddleware)       # Salma, activity.py (runs 1st)
+    # Service addresses used by ActivityMiddleware.
+    app.state.services = (
+        dict(services)
+        if services is not None
+        else config.static_services()
+    )
 
-    # ── Gateway's own routes (declared BEFORE the catch-all) ────
+    # Imane's in-memory Registry.
+    app.state.registry = registry.Registry()
+
+    # Preserve compatibility with tests that explicitly inject services.
+    # The normal application starts with an empty Registry.
+    if services is not None:
+        for name, address in services.items():
+            app.state.registry.register(name, address)
+
+    # ── Middlewares ─────────────────────────────────────────────
+
+    # Starlette executes the last-added middleware first.
+    # ActivityMiddleware intercepts requests and records activity.
+    app.add_middleware(ActivityMiddleware)
+
+    # When Imane's DesktopGuardMiddleware is available, add it BEFORE
+    # ActivityMiddleware so ActivityMiddleware executes first:
+    # app.add_middleware(DesktopGuardMiddleware)
+
+    # ── Gateway routes ──────────────────────────────────────────
 
     @app.get("/health")
     async def health():
-        return {"status": "UP", "service": "api-gateway"}
+        return {
+            "status": "UP",
+            "service": "api-gateway",
+        }
 
-    # Imane (Problem 2): app.include_router(registry.router)  -> /registry/register, /registry/services
+    # Imane's Registry endpoints:
+    # POST /registry/register
+    # GET  /registry/services
+    app.include_router(registry.router)
 
-    # ── Catch-all: everything else is routed to a service ───────
+    # ── Catch-all routing ───────────────────────────────────────
 
-    @app.api_route("/{path:path}", methods=ALL_METHODS, include_in_schema=False)
+    @app.api_route(
+        "/{path:path}",
+        methods=ALL_METHODS,
+        include_in_schema=False,
+    )
     async def gateway(request: Request, path: str):
+
+        # 1. Identify the logical service from the request path.
         service_name = routes.match(request.url.path)
+
         if service_name is None:
-            return JSONResponse(status_code=404, content={"error": f"No route for {request.url.path}"})
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": f"No route for {request.url.path}"
+                },
+            )
 
-        # Static resolution (Problem 1). Amal replaces this with discovery.resolve() (Problem 2).
-        base_url = app.state.services.get(service_name)
+        # 2. Resolve its current address using Amal's resolver
+        # and Imane's Registry.
+        base_url = discovery.resolve(
+            service_name,
+            request.app.state.registry.all(),
+        )
+
         if base_url is None:
-            return JSONResponse(status_code=503, content={"error": f"{service_name} is not registered"})
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": f"{service_name} is not registered"
+                },
+            )
 
-        return await proxy.forward(request, base_url, app.state.http)
+        # 3. Forward the request to the resolved service.
+        return await proxy.forward(
+            request,
+            base_url,
+            request.app.state.http,
+        )
 
     return app
 

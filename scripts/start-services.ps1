@@ -18,10 +18,6 @@ $services = @(
     @{ Name = "shipping";  Port = 8086; Check = "/health" },
     @{ Name = "analytics"; Port = 8087; Check = "/health" }
 )
-# Lab 4: the Analytics service is started only once its folder exists (Amal creates it).
-if (Test-Path (Join-Path $repoRoot "services\analytics\main.py")) {
-    $services += @{ Name = "analytics"; Port = 8087; Check = "/health" }
-}
 # Lab 5: the API Gateway starts last, once the services it routes to are up.
 $services += @{ Name = "api-gateway"; Port = 8080; Check = "/health" }
 

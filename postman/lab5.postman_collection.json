@@ -1,0 +1,791 @@
+{
+  "info": {
+    "_postman_id": "141bdd9c-b7ee-4073-83df-8c58c14fa79d",
+    "name": "MSOA Lab 5 · API Gateway",
+    "description": "Lab 5 evidence (Taha). Run folders in order. P2 5b needs a freshly started gateway; P2 5d needs Catalog moved to 9192; P3 needs the professor's Analytics service registered as analytics-service.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "P1 5e · Direct vs gateway",
+      "item": [
+        {
+          "name": "Gateway health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/health"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('UP', () => pm.expect(pm.response.json().status).to.eql('UP'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Catalog list · direct",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalog_direct}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('direct_catalog_list', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Catalog list · via gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_catalog_list') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Catalog product 404 · direct",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{catalog_direct}}/products/999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.collectionVariables.set('direct_catalog_product_404', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Catalog product 404 · via gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/products/999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_catalog_product_404') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inventory stock · direct",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{inventory_direct}}/api/inventory/2"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('direct_inventory_stock', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Inventory stock · via gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/inventory/2"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_inventory_stock') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orders by user · direct",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{orders_direct}}/api/orders?userId=nobody"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('direct_orders_by_user', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Orders by user · via gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/orders?userId=nobody"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_orders_by_user') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Payments unknown order · direct",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{payments_direct}}/api/payments/order/unknown"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.collectionVariables.set('direct_payments_unknown_order', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Payments unknown order · via gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/payments/order/unknown"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_payments_unknown_order') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Shipping unknown order · direct",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{shipping_direct}}/api/shipments/order/unknown"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.collectionVariables.set('direct_shipping_unknown_order', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Shipping unknown order · via gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/api/shipments/order/unknown"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_shipping_unknown_order') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Auth bad login · direct",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{auth_direct}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody@test.local\",\n  \"password\": \"wrong\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "pm.collectionVariables.set('direct_auth_bad_login', JSON.stringify({status: pm.response.code, body: pm.response.text()}));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Auth bad login · via gateway",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/api/auth/login",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"nobody@test.local\",\n  \"password\": \"wrong\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 401', () => pm.response.to.have.status(401));",
+                  "const direct = JSON.parse(pm.collectionVariables.get('direct_auth_bad_login') || '{}');",
+                  "pm.test('same status as direct call', () => pm.expect(pm.response.code).to.eql(direct.status));",
+                  "pm.test('same body as direct call', () => pm.expect(pm.response.text()).to.eql(direct.body));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "CORS preflight via gateway",
+          "request": {
+            "method": "OPTIONS",
+            "header": [
+              {
+                "key": "Origin",
+                "value": "http://localhost:5173"
+              },
+              {
+                "key": "Access-Control-Request-Method",
+                "value": "POST"
+              },
+              {
+                "key": "Access-Control-Request-Headers",
+                "value": "content-type,authorization"
+              }
+            ],
+            "url": "{{gateway}}/api/orders"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('CORS origin from the service', () => pm.expect(pm.response.headers.get('access-control-allow-origin')).to.eql('http://localhost:5173'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Unknown path → 404 (gateway)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/xyz"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 404', () => pm.response.to.have.status(404));",
+                  "pm.test('error message', () => pm.expect(pm.response.json().error).to.eql(\"No route for /xyz\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "P2 4d · Registry",
+      "item": [
+        {
+          "name": "Register catalog-service (8082)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/registry/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"catalog-service\",\n  \"address\": \"http://127.0.0.1:8082\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('registered', () => pm.expect(pm.response.json().address).to.eql('http://127.0.0.1:8082'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List registered services",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/registry/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('catalog-service listed', () => pm.expect(pm.response.json()['catalog-service']).to.be.a('string'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register without address → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/registry/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"catalog-service\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error message', () => pm.expect(pm.response.json().error).to.eql(\"Service name and address are required\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register non-http address → 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/registry/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"catalog-service\",\n  \"address\": \"ftp://127.0.0.1:8082\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 400', () => pm.response.to.have.status(400));",
+                  "pm.test('error message', () => pm.expect(pm.response.json().error).to.eql(\"address must be an http(s) URL\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "P2 5b–5e · Dynamic discovery",
+      "item": [
+        {
+          "name": "5b · Unregistered service → 503",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/products",
+            "description": "Run on a freshly started gateway, BEFORE any registration."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 503', () => pm.response.to.have.status(503));",
+                  "pm.test('error message', () => pm.expect(pm.response.json().error).to.eql(\"catalog-service is not registered\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5c · Register catalog-service on 8082",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/registry/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"catalog-service\",\n  \"address\": \"http://127.0.0.1:8082\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5c · GET /products via gateway (8082)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5d · Catalog moved, old address → 502",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/products",
+            "description": "Stop Catalog on 8082 and start it on 9192 first. Do NOT restart the gateway."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 502', () => pm.response.to.have.status(502));",
+                  "pm.test('error message', () => pm.expect(pm.response.json().error).to.eql(\"catalog-service is unreachable\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5d · Update catalog-service to 9192",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{gateway}}/registry/register",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"catalog-service\",\n  \"address\": \"http://127.0.0.1:9192\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('new address', () => pm.expect(pm.response.json().address).to.eql('http://127.0.0.1:9192'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5e · Registry shows 9192",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/registry/services"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('catalog on 9192', () => pm.expect(pm.response.json()['catalog-service']).to.eql('http://127.0.0.1:9192'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5e · Same request works again (9192)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('products returned', () => pm.expect(pm.response.json()).to.be.an('array').that.is.not.empty);"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "P3 f · Desktop vs mobile",
+      "item": [
+        {
+          "name": "GET /products as mobile → 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "User-Agent",
+                "value": "{{ua_mobile}}"
+              }
+            ],
+            "url": "{{gateway}}/products"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /activity as desktop → 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "User-Agent",
+                "value": "{{ua_desktop}}"
+              }
+            ],
+            "url": "{{gateway}}/activity"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /activity as mobile → 403",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "User-Agent",
+                "value": "{{ua_mobile}}"
+              }
+            ],
+            "url": "{{gateway}}/activity"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('error message', () => pm.expect(pm.response.json().error).to.eql(\"Analytics reports are available on desktop only\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "gateway",
+      "value": "http://127.0.0.1:8080"
+    },
+    {
+      "key": "auth_direct",
+      "value": "http://127.0.0.1:8081"
+    },
+    {
+      "key": "catalog_direct",
+      "value": "http://127.0.0.1:8082"
+    },
+    {
+      "key": "inventory_direct",
+      "value": "http://127.0.0.1:8083"
+    },
+    {
+      "key": "orders_direct",
+      "value": "http://127.0.0.1:8084"
+    },
+    {
+      "key": "payments_direct",
+      "value": "http://127.0.0.1:8085"
+    },
+    {
+      "key": "shipping_direct",
+      "value": "http://127.0.0.1:8086"
+    },
+    {
+      "key": "ua_desktop",
+      "value": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Edg/131.0"
+    },
+    {
+      "key": "ua_mobile",
+      "value": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+    }
+  ]
+}

@@ -9,6 +9,7 @@ without changing it.
 ```powershell
 .\scripts\setup-services.ps1     # creates services\api-gateway\.venv
 .\scripts\start-services.ps1     # starts all services, then the gateway
+.\scripts\register-services.ps1  # populates the Gateway's in-memory registry
 ```
 
 Or alone:
@@ -18,9 +19,12 @@ cd services\api-gateway
 .\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8080
 ```
 
+The Gateway starts with an empty registry. Run the registration script from the
+repository root after each Gateway restart, or register each service individually.
+
 ## Routing table
 
-| Prefix | Logical name | Static address |
+| Prefix | Logical name | Default registration address |
 |---|---|---|
 | `/api/auth` | auth-service | http://127.0.0.1:8081 |
 | `/products`, `/api/v1/products`, `/api/v2/products` | catalog-service | http://127.0.0.1:8082 |
@@ -31,8 +35,9 @@ cd services\api-gateway
 | `/activity` | analytics-service (professor's service) | `ANALYTICS_SERVICE_URL` |
 | `/api/analytics` | events-analytics-service (Lab 4 Kafka) | http://127.0.0.1:8087 |
 
-Paths are not rewritten. Gateway routes: `GET /health`
-(Problem 2 adds `/registry/register` and `/registry/services`).
+Paths are not rewritten. The Gateway resolves the logical name through the registry
+on each request. The Gateway handles `GET /health`, `POST /registry/register`,
+and `GET /registry/services` locally.
 
 ## Configuration (environment variables)
 
@@ -40,7 +45,7 @@ Paths are not rewritten. Gateway routes: `GET /health`
 |---|---|
 | `GATEWAY_PORT` | 8080 (used by the start script) |
 | `GATEWAY_UPSTREAM_TIMEOUT` | 5 seconds |
-| `<NAME>_URL`, e.g. `CATALOG_SERVICE_URL` | static address above |
+| `<NAME>_URL`, e.g. `CATALOG_SERVICE_URL` | registration script default above |
 
 ## Errors
 
@@ -48,6 +53,7 @@ Paths are not rewritten. Gateway routes: `GET /health`
 |---|---|---|
 | No route for the path | 404 | `{"error": "No route for /xyz"}` |
 | No address for the service | 503 | `{"error": "<name> is not registered"}` |
+| Failed to connect to the registered address | 502 | `{"error": "<name> is unreachable"}` |
 | Any answer from a service | unchanged | unchanged |
 
 ## Tests

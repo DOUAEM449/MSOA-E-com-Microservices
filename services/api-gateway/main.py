@@ -19,6 +19,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 import config
+import discovery
 import proxy
 import registry
 import routes
@@ -32,7 +33,8 @@ def create_app(
     timeout: Optional[float] = None,
 ) -> FastAPI:
     """
-    services:  address table (default: config.static_services()).
+    services: optional static address table for the Problem 1 Gateway.
+              By default, resolve addresses from the live Service Registry.
     transport: lets the tests replace the network with httpx.MockTransport.
     """
 
@@ -50,7 +52,7 @@ def create_app(
             await app.state.http.aclose()
 
     app = FastAPI(title="API Gateway", version="1.0.0", lifespan=lifespan)
-    app.state.services = dict(services) if services is not None else config.static_services()
+    static_addresses = dict(services) if services is not None else None
     app.state.registry = registry.Registry()
 
     # ── Middlewares (Problem 3) ─────────────────────────────────
@@ -74,12 +76,15 @@ def create_app(
         if service_name is None:
             return JSONResponse(status_code=404, content={"error": f"No route for {request.url.path}"})
 
-        # Static resolution (Problem 1). Amal replaces this with discovery.resolve() (Problem 2).
-        base_url = app.state.services.get(service_name)
+        addresses = static_addresses if static_addresses is not None else app.state.registry.all()
+        base_url = discovery.resolve(service_name, addresses)
         if base_url is None:
             return JSONResponse(status_code=503, content={"error": f"{service_name} is not registered"})
 
-        return await proxy.forward(request, base_url, app.state.http)
+        try:
+            return await proxy.forward(request, base_url, app.state.http)
+        except httpx.ConnectError:
+            return JSONResponse(status_code=502, content={"error": f"{service_name} is unreachable"})
 
     return app
 

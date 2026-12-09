@@ -120,10 +120,19 @@ Tests automatisés du service : `python -m pytest -q tests` → **16 passed**.
 
 ## Q10a — Publication sur Docker Hub
 
+Image publiée : **[`youssefelalem/auth-service:1.0`](https://hub.docker.com/r/youssefelalem/auth-service)**, publique, donc accessible à toute l'équipe sans invitation. Le nom suit le format *utilisateur Docker Hub / service : version*.
+
 ```bash
-docker login
-docker tag msoa/auth-service:1.0 <dockerhub-user>/auth-service:1.0
-docker push <dockerhub-user>/auth-service:1.0
+docker login                                                   # fait par Youssef
+docker tag msoa/auth-service:1.0 youssefelalem/auth-service:1.0
+docker push youssefelalem/auth-service:1.0
 ```
 
-Puis dans `.env` : `AUTH_IMAGE=<dockerhub-user>/auth-service:1.0`. Un coéquipier vérifie avec `docker pull <dockerhub-user>/auth-service:1.0`.
+Résultat du push : `1.0: digest: sha256:9f63920332a86f09d9485657c897ba55a6a70d701fa78226b313c53bb3b410c8`. Docker Hub indique 56 Mo compressés (236 Mo une fois décompressée).
+
+**Vérification du `docker pull`**, faite comme le ferait un coéquipier :
+1. suppression de l'image locale ;
+2. `docker pull youssefelalem/auth-service:1.0` ;
+3. `docker run -p 18081:8081 youssefelalem/auth-service:1.0`, puis login du compte démo → **200**.
+
+Pour Compose, `.env.example` contient maintenant `AUTH_IMAGE=youssefelalem/auth-service:1.0`. Il reste à faire un `docker pull` depuis la machine d'un autre membre, pour la capture d'équipe (Q13c).

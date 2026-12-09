@@ -5,11 +5,11 @@ Chacun complète **uniquement sa section** (ne pas modifier celles des autres, p
 
 | Partie | Responsable | Statut |
 |---|---|---|
-| P1 Part I · Q1, Q2, Q3 | Youssef | à faire |
+| P1 Part I · Q1, Q2, Q3 | Youssef | ✅ fait |
 | P1 Q4, 5a, 5b | Douae | ✅ fait |
-| P1 5c (transparence HTTP) | Youssef | à faire |
+| P1 5c (transparence HTTP) | Youssef | ✅ fait |
 | P1 5d (frontend) | Taha | ✅ fait |
-| P1 5e (vérification direct vs gateway) | Youssef + Taha | Taha ✅ · Youssef à faire |
+| P1 5e (vérification direct vs gateway) | Youssef + Taha | ✅ fait |
 | P2 Part I · Q1 | Imane | à faire |
 | P2 Part I · Q2, Q3 | Amal | à faire |
 | P2 Part II · 4a–4d (registry) | Imane | à faire |
@@ -280,6 +280,26 @@ client sans modification.
 Collection Postman : [`postman/lab5.postman_collection.json`](../postman/lab5.postman_collection.json),
 dossier **P1 5e · Direct vs gateway**. Chaque paire « direct » puis « via gateway » enregistre la
 réponse directe et vérifie que la réponse de la gateway a le même code et le même corps.
+
+Partie Youssef : cas que la comparaison ci-dessus ne couvre pas. Il s'agit des requêtes **avec corps
+et en-têtes**, et des **pannes** du service appelé. Mesures faites sur les vrais services (Auth :8081,
+Catalog :8082) avec [`lab5-evidence/youssef/verify_5c.py`](lab5-evidence/youssef/verify_5c.py).
+
+| Requête | Direct | Via gateway | Ce que ça vérifie |
+|---|---|---|---|
+| `GET /products/3?lang=fr` | 200 | 200, corps identique | la query string est transmise |
+| `POST /api/auth/login` (corps JSON, bon mot de passe) | 200 | 200, même `user`* | le corps JSON du POST arrive au service |
+| `POST /api/auth/register` (champ manquant) | 400 | 400, corps identique | une erreur de validation revient intacte |
+| `GET /api/auth/me` avec `Authorization: Bearer <token>` | — | 200, `demo@msoa.shop` | l'en-tête `Authorization` est transmis |
+| Service bloqué (accepte la connexion, ne répond pas) | — | **504** `{"error": "... timed out"}` | timeout géré par la gateway |
+| Catalog arrêté | — | **502** `{"error": "... is unreachable"}` | service injoignable géré par la gateway |
+| `GET /health` pendant ces pannes | — | 200 `{"status": "UP"}` | la gateway reste disponible |
+
+\* Le `token` est aléatoire à chaque connexion, donc seul `user` est comparé.
+
+Une panne d'un service ne bloque donc ni le client ni la gateway : le client reçoit une erreur claire
+(502 ou 504) au lieu d'attendre sans fin. Détails :
+[lab5-evidence/youssef/5c-transparence.md](lab5-evidence/youssef/5c-transparence.md).
 
 ---
 

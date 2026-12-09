@@ -11,7 +11,7 @@ WORKDIR /app
 # Dependencies first: this layer stays cached as long as requirements.txt
 # does not change, so editing the code does not reinstall everything.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --retries 10 --timeout 60 -r requirements.txt
 
 # Application code (see .dockerignore for what is left out).
 COPY . .

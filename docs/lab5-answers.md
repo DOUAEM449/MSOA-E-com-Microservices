@@ -8,8 +8,8 @@ Chacun complète **uniquement sa section** (ne pas modifier celles des autres, p
 | P1 Part I · Q1, Q2, Q3 | Youssef | à faire |
 | P1 Q4, 5a, 5b | Douae | ✅ fait |
 | P1 5c (transparence HTTP) | Youssef | à faire |
-| P1 5d (frontend) | Taha | à faire |
-| P1 5e (vérification direct vs gateway) | Youssef + Taha | à faire |
+| P1 5d (frontend) | Taha | ✅ fait |
+| P1 5e (vérification direct vs gateway) | Youssef + Taha | Taha ✅ · Youssef à faire |
 | P2 Part I · Q1 | Imane | à faire |
 | P2 Part I · Q2, Q3 | Amal | à faire |
 | P2 Part II · 4a–4d (registry) | Imane | à faire |
@@ -17,7 +17,7 @@ Chacun complète **uniquement sa section** (ne pas modifier celles des autres, p
 | P2 Q6 | Douae | ✅ fait |
 | P3 a–d (Analytics + interception) | Salma | à faire |
 | P3 e (accès desktop uniquement) | Imane | à faire |
-| P3 f (vérification Edge) | Taha | à faire |
+| P3 f (vérification Edge) | Taha | en attente (P3 a–e) |
 
 ---
 
@@ -206,11 +206,80 @@ La gateway agit comme un **reverse proxy transparent** ([`services/api-gateway/p
 
 #### 5d. Intégration frontend (Taha)
 
-_À compléter._
+Seul `src/config/backend.js` change : les six entrées de `API_URLS` pointent maintenant vers une seule
+adresse, celle de la gateway. Aucune page, aucun composant et aucun service frontend (`src/services/*`)
+n'a été modifié : ils construisent toujours `API_URLS.<SERVICE> + chemin`, et la gateway reconnaît le
+préfixe du chemin.
+
+```js
+const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? "http://127.0.0.1:8080";
+
+const API_URLS = {
+  AUTH: GATEWAY_URL, CATALOG: GATEWAY_URL, INVENTORY: GATEWAY_URL,
+  ORDERS: GATEWAY_URL, PAYMENTS: GATEWAY_URL, SHIPPING: GATEWAY_URL,
+};
+```
+
+- L'adresse vient d'une variable Vite (`VITE_GATEWAY_URL`, par ex. dans `.env.local`), avec
+  `http://127.0.0.1:8080` par défaut : c'est l'*Externalized Configuration* de la Q6, appliquée au
+  frontend. Une seule adresse à connaître au lieu de six.
+- Tous les chemins appelés par le frontend sont couverts par la table de routage :
+  `/api/auth/*`, `/products*`, `/api/inventory/*`, `/api/orders*`, `/api/payments*`,
+  `/api/shipments/*`.
+
+**Parcours complet dans le navigateur, via la gateway** (frontend sur `localhost:5173`, services +
+gateway lancés) :
+
+| Étape | Requêtes (toutes vers `:8080`) | Résultat |
+|---|---|---|
+| Inscription + connexion | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/me` | ✅ compte créé, utilisateur connecté |
+| Catalogue + stock | `GET /products`, `GET /api/inventory/{id}` (×6) | ✅ 6 produits avec leur stock |
+| Commande | `POST /api/inventory/check`, `POST /api/orders` | ✅ `201 Created` |
+| Paiement | `POST /api/payments` | ✅ `PAID` (voir remarque ci-dessous) |
+| Suivi | `GET /api/orders?userId=…`, `GET /api/shipments/order/{id}` | ✅ commande `PAID`, expédition `PREPARING` |
+
+Dans l'onglet réseau, **toutes les requêtes du frontend partent vers le port 8080**, aucune vers
+8081–8086. Chaque requête avec `Authorization` ou `Content-Type: application/json` est précédée d'un
+preflight `OPTIONS`, qui passe par la gateway et reçoit les en-têtes CORS **du service**
+(`access-control-allow-origin: http://localhost:5173`, une seule fois, pas de doublon).
+
+Captures : [catalogue](lab5-evidence/taha/1-catalogue-via-gateway.jpg),
+[commande confirmée](lab5-evidence/taha/2-order-confirmed-via-gateway.jpg),
+[suivi](lab5-evidence/taha/3-orders-tracking-via-gateway.jpg).
+
+**Remarque (constatée pendant le test).** Sans RabbitMQ ni Kafka lancés, `POST /api/payments` met plus
+de 5 s (le service attend la connexion au broker avant de répondre ; le paiement est quand même
+enregistré). La gateway coupe alors à 5 s (`GATEWAY_UPSTREAM_TIMEOUT`) et le navigateur affiche
+« Cannot reach http://127.0.0.1:8080 » ([capture](lab5-evidence/taha/4-payment-timeout-5s.jpg)) :
+la réponse d'erreur produite par la gateway elle-même ne porte pas d'en-têtes CORS, donc le navigateur
+la bloque au lieu de montrer le code 504. Avec `GATEWAY_UPSTREAM_TIMEOUT=30`, le parcours passe.
+Avec les brokers lancés (`docker compose up -d`), le paiement répond normalement.
 
 #### 5e. Vérification (Youssef + Taha)
 
-_À compléter._
+Partie Taha : comparaison **directe vs gateway** sur les 7 services, même requête envoyée deux fois
+(code HTTP + corps comparés octet par octet) :
+
+| Requête | Direct | Via gateway | Corps |
+|---|---|---|---|
+| `GET /products` (Catalog :8082) | 200 | 200 | identique |
+| `GET /products/2` | 200 | 200 | identique |
+| `GET /products/999` | 404 | 404 | identique |
+| `GET /api/inventory/2` (Inventory :8083) | 200 | 200 | identique |
+| `GET /api/orders?userId=nobody` (Orders :8084) | 200 | 200 | identique |
+| `GET /api/payments/order/unknown` (Payments :8085) | 404 | 404 | identique |
+| `GET /api/shipments/order/unknown` (Shipping :8086) | 404 | 404 | identique |
+| `GET /api/auth/me` sans token (Auth :8081) | 401 | 401 | identique |
+| `POST /api/auth/login` mauvais mot de passe | 401 | 401 | identique |
+| `OPTIONS /api/orders` (preflight, origine `localhost:5173`) | — | 200 | en-têtes CORS du service |
+| `GET /xyz` | — | 404 `{"error":"No route for /xyz"}` | erreur de la gateway |
+
+La gateway est transparente : les réponses normales **et** les erreurs métier (401, 404) arrivent au
+client sans modification.
+
+Collection Postman : [`postman/lab5.postman_collection.json`](../postman/lab5.postman_collection.json),
+dossier **P1 5e · Direct vs gateway**. Chaque paire « direct » puis « via gateway » enregistre la
+réponse directe et vérifie que la réponse de la gateway a le même code et le même corps.
 
 ---
 
@@ -385,4 +454,17 @@ _À compléter._
 
 #### f. Vérification avec Microsoft Edge (Taha)
 
-_À compléter._
+_En attente : le service Analytics du professeur, l'intercepteur (Salma) et le contrôle desktop
+(Imane) ne sont pas encore fusionnés. Les requêtes sont prêtes dans Postman, dossier
+**P3 f · Desktop vs mobile**._
+
+Procédure prévue :
+
+1. Edge en mode desktop : ouvrir `http://localhost:8080/products` puis `http://localhost:8080/activity`
+   → `200` et la liste des activités.
+2. F12 → **Ctrl+Shift+M** → choisir iPhone ou Pixel → recharger :
+   `/products` → `200`, `/activity` → `403 {"error": "Analytics reports are available on desktop only"}`.
+3. Revenir en desktop, recharger `/activity` : les requêtes faites en mode mobile y apparaissent aussi
+   (`device: "mobile"`), donc l'interception enregistre tous les clients, seul l'accès aux rapports est
+   limité.
+4. Captures de chaque étape dans `lab5-evidence/taha/`.

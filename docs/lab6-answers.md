@@ -23,7 +23,7 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "<port>"]   # Q7b
 
 | Service | Dossier | Port (EXPOSE) | Réponses détaillées |
 |---|---|---|---|
-| auth | `services/auth` | 8081 | À compléter par le responsable |
+| auth | `services/auth` | 8081 | Youssef ([`lab6-auth-answers.md`](lab6-auth-answers.md)) |
 | catalog | `services/catalog` | 8082 | À compléter par le responsable |
 | inventory | `services/inventory` | 8083 + 50051 (gRPC) | Amal (`docs/lab6-inventory-answers.md`, PR #31) |
 | orders | `services/orders` | 8084 | À compléter par le responsable |

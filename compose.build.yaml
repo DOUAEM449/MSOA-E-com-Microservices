@@ -1,0 +1,14 @@
+# Override used only to BUILD the images from the source code (each member, Part II,
+# or the leader before the images are on Docker Hub):
+#   docker compose -f compose.yaml -f compose.build.yaml build
+#   docker compose -f compose.yaml -f compose.build.yaml up -d
+# The final deployment (Part III) uses compose.yaml alone, with published images.
+services:
+  auth:        { build: ./services/auth }
+  catalog:     { build: ./services/catalog }
+  inventory:   { build: ./services/inventory }
+  orders:      { build: ./services/orders }
+  payments:    { build: ./services/payments }
+  shipping:    { build: ./services/shipping }
+  analytics:   { build: ./services/analytics }
+  api-gateway: { build: ./services/api-gateway }

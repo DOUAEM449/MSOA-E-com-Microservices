@@ -81,10 +81,8 @@ def create_app(
         if base_url is None:
             return JSONResponse(status_code=503, content={"error": f"{service_name} is not registered"})
 
-        try:
-            return await proxy.forward(request, base_url, app.state.http)
-        except httpx.ConnectError:
-            return JSONResponse(status_code=502, content={"error": f"{service_name} is unreachable"})
+        # proxy.forward turns connection errors into 502 and timeouts into 504 (Youssef, P1 5c).
+        return await proxy.forward(request, base_url, app.state.http)
 
     return app
 

@@ -1,21 +1,21 @@
-
-# 1. Base image
+# catalog service - Lab 6
+# python:3.12-slim: same Python version as our local .venv (3.12),
+# Debian-based so grpcio / confluent-kafka install from prebuilt wheels,
+# and much smaller than python:3.12 (no compilers, no docs).
 FROM python:3.12-slim
 
-# 2. Working directory
+ENV PYTHONDONTWRITEBYTECODE=1     PYTHONUNBUFFERED=1
+
 WORKDIR /app
 
-# 3. Copy dependencies
+# Dependencies first: this layer stays cached as long as requirements.txt
+# does not change, so editing the code does not reinstall everything.
 COPY requirements.txt .
-
-# 4. Install dependencies
 RUN pip install --no-cache-dir -r requirements.txt
 
-# 5. Copy application files
+# Application code (see .dockerignore for what is left out).
 COPY . .
 
-# 6. Expose application port
 EXPOSE 8082
 
-# 7. Start FastAPI application
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8082"]

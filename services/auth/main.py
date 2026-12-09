@@ -3,13 +3,25 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from contextlib import asynccontextmanager
+
+import database
 from routes import router as auth_router
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Lab 6: in a fresh container there is no db/auth.db yet; create it.
+    database.initialize_database()
+    yield
+
 
 app = FastAPI(
     title="Auth Service",
     description="Microservice responsible for authentication, registration and session tokens. "
                 "All errors are returned as {\"message\": \"...\"}.",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # إعدادات CORS للسماح لـ React Frontend بالاتصال

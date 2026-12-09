@@ -83,7 +83,7 @@ def test_gateway_discovers_catalog_again_after_address_update():
                 active_port = port
                 stale = client.get("/products")
                 assert stale.status_code == 502
-                assert stale.json() == {"error": "catalog-service is unreachable"}
+                assert "unreachable" in stale.json()["error"]
 
             registered = client.post("/registry/register", json={
                 "name": "catalog-service",

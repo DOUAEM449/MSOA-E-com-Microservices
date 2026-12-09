@@ -29,3 +29,6 @@ __pycache__/
 # database (local SQLite files; schema.sql / seed.sql stay tracked)
 *.sqlite
 *.db
+
+# docker compose local values (images); .env.example is the template
+.env

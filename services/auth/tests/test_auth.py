@@ -154,3 +154,24 @@ def test_session_lifecycle(client):
 
 def test_unknown_route_uses_error_schema(client):
     _assert_error(client.get("/api/auth/unknown"), 404)
+
+
+# ---- Lab 6: fresh container, no db/auth.db yet ----
+
+def test_fresh_database_is_created_on_startup(tmp_path, monkeypatch):
+    fresh = tmp_path / "new-dir" / "auth.db"
+    monkeypatch.setattr(database, "DB_PATH", str(fresh))
+    with TestClient(app) as c:  # `with` runs the startup (lifespan)
+        assert fresh.exists()
+        assert c.post("/api/auth/login", json={"email": "demo@msoa.shop", "password": "demo123"}).status_code == 200
+        assert c.post("/api/auth/register", json={"name": "N", "email": "n@test.local", "password": "p"}).status_code == 201
+
+
+def test_startup_keeps_existing_users(db_path, monkeypatch):
+    with TestClient(app) as c:
+        assert c.post("/api/auth/register", json={"name": "K", "email": "k@test.local", "password": "p"}).status_code == 201
+    with TestClient(app) as c:  # second start: nothing is reset or duplicated
+        assert c.post("/api/auth/login", json={"email": "k@test.local", "password": "p"}).status_code == 200
+    conn = sqlite3.connect(db_path)
+    assert conn.execute("SELECT COUNT(*) FROM users WHERE email = 'demo@msoa.shop'").fetchone()[0] == 1
+    conn.close()

@@ -6,4 +6,5 @@ The evidence consists of command transcripts from the Shipping validation on 10 
 - [Container and integration tests](runtime.txt) records the image inspection, running container, HTTP responses, RabbitMQ acknowledgement, Kafka events, SQLite persistence after recreation, and cleanup.
 - [Test suite and Compose validation](checks.txt) records the pytest summary and Compose exit codes.
 
-Terminal screenshots were not collected. The transcripts provide the local build, container, HTTP, and image-tag evidence. Docker Hub publication and download evidence remains pending the image owner’s authentication.
+- [Docker Hub publication and anonymous download](publication.txt) records the local tag, successful push and pull, public repository and tag checks, and independent verification of all Linux amd64 image layers.
+- [Docker Hub Tags screenshot](docker-hub-tags.png) shows version `1.0` and `linux/amd64` in a signed-out browser.

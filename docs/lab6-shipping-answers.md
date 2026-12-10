@@ -117,12 +117,15 @@ The integration run used the repository’s Orders service and real RabbitMQ and
 
 ## Part III — Individual publication (10a)
 
-The validated local release tag is `shipping-service:1.0`. No Docker Hub credential for the image owner was available during validation. The public repository, push, and pull remain unverified.
-
-After signing in to Docker Hub, replace `<dockerhub-username>` with the authenticated owner’s namespace. These are the remaining publication commands.
+The Docker Hub account is `imaneibnchakroune9`. The validated local image `shipping-service:1.0` was tagged and pushed as `imaneibnchakroune9/shipping-service:1.0`. The publisher can establish the Docker Hub session with `docker login`. The push used the existing Docker Desktop session for that account.
 
 ```text
-docker tag shipping-service:1.0 <dockerhub-username>/shipping-service:1.0
-docker push <dockerhub-username>/shipping-service:1.0
-docker pull <dockerhub-username>/shipping-service:1.0
+docker login
+docker tag shipping-service:1.0 imaneibnchakroune9/shipping-service:1.0
+docker push imaneibnchakroune9/shipping-service:1.0
+docker pull imaneibnchakroune9/shipping-service:1.0
 ```
+
+The push completed successfully. Docker Hub confirmed that the [repository](https://hub.docker.com/r/imaneibnchakroune9/shipping-service) is public and that tag `1.0` is available. Team members can run the pull command without signing in. A pull with an empty Docker client configuration returned the same tag digest as the push, `sha256:9393d8ba70047a431fb1ead0975ce59dc039044b6f78e5235100ffaee599f71e`.
+
+An independent anonymous download retrieved the Linux amd64 configuration and all eight image layers directly from the registry and verified their SHA-256 digests. The Compose release setting for the team is `SHIPPING_IMAGE=imaneibnchakroune9/shipping-service:1.0`. See the [publication transcript](lab6-evidence/shipping/publication.txt).

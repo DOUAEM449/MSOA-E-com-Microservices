@@ -1,0 +1,15 @@
+# Lab 7 - Q3: Service of the Auth microservice (Youssef)
+# Stable name and IP in front of the 3 Auth Pods, whatever their own IPs.
+apiVersion: v1                       # Q3a: Services are in the core API group
+kind: Service
+metadata:
+  name: auth                         # Q3b: other Pods reach it at http://auth:8081
+  labels:
+    app: auth
+spec:
+  type: ClusterIP                    # Q3e: reachable only from inside the cluster
+  selector:                          # Q3c: sends traffic to the Pods labelled app=auth
+    app: auth
+  ports:
+    - port: 8081                     # Q3d: port of the Service
+      targetPort: 8081               # Q3d: port the container listens on

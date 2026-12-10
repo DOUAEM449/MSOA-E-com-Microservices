@@ -1,0 +1,45 @@
+# Lab 7 - Q2: Deployment of the Auth microservice (Youssef)
+# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
+kind: Deployment
+metadata:
+  name: auth-service                 # Q2b: unique Deployment name
+  labels:
+    app: auth
+spec:
+  replicas: 3                        # Q2c: desired state = 3 Pods
+  selector:                          # Q2d: the Deployment manages the Pods with app=auth
+    matchLabels:
+      app: auth
+  template:
+    metadata:
+      labels:
+        app: auth                    # Q2d: must match the selector above
+    spec:
+      containers:
+        - name: auth                 # Q2e
+          image: youssefelalem/auth-service:1.0   # Q2e: image pushed to Docker Hub in Lab 6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081    # Q2e: uvicorn listens on 8081 (Dockerfile CMD)
+          # Q2f: Auth needs no environment variable: its port is fixed in the image,
+          # and its SQLite database is created inside the container at startup.
+          resources:                 # Q2g: measured with docker stats (see answers)
+            requests:
+              cpu: 100m              # idle ~0 %, reserved for steady traffic
+              memory: 64Mi           # measured 41 MiB idle, 45 MiB under load
+            limits:
+              cpu: 500m              # bcrypt logins are CPU-heavy: cap one Pod at half a core
+              memory: 128Mi          # ~3x the measured peak, protects the node from a leak
+          readinessProbe:            # a Pod only receives traffic once it answers
+            httpGet:
+              path: /
+              port: 8081
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:             # a Pod that stops answering is restarted
+            httpGet:
+              path: /
+              port: 8081
+            initialDelaySeconds: 10
+            periodSeconds: 10

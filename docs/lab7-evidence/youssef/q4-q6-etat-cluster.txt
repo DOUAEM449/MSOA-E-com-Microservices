@@ -1,0 +1,19 @@
+### kubectl get deployments,pods,services (Auth + NGINX)
+NAME           READY   UP-TO-DATE   AVAILABLE   AGE     CONTAINERS   IMAGES                           SELECTOR
+auth-nginx     1/1     1            1           116s    nginx        nginx:1.27-alpine                app=auth-nginx
+auth-service   3/3     3            3           2m46s   auth         youssefelalem/auth-service:1.0   app=auth
+
+NAME                            READY   STATUS    RESTARTS   AGE     IP          NODE             NOMINATED NODE   READINESS GATES
+auth-nginx-665c4ff69c-mql2v     1/1     Running   0          117s    10.1.0.13   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-hb8xm   1/1     Running   0          75s     10.1.0.14   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-xkk4x   1/1     Running   0          2m47s   10.1.0.10   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-zb7bs   1/1     Running   0          2m47s   10.1.0.12   docker-desktop   <none>           <none>
+
+NAME         TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE
+auth         ClusterIP   10.97.249.18    <none>        8081/TCP       2m47s
+auth-nginx   NodePort    10.110.80.246   <none>        80:30081/TCP   117s
+kubernetes   ClusterIP   10.96.0.1       <none>        443/TCP        5h6m
+
+### ConfigMap
+NAME              DATA   AGE
+auth-nginx-conf   1      117s

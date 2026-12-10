@@ -1,6 +1,6 @@
 # shipping service - Lab 6
 # python:3.12-slim: same Python version as our local .venv (3.12),
-# Debian-based so grpcio / confluent-kafka install from prebuilt wheels,
+# Debian-based so confluent-kafka can install from prebuilt wheels,
 # and much smaller than python:3.12 (no compilers, no docs).
 FROM python:3.12-slim
 

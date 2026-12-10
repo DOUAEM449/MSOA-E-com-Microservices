@@ -10,10 +10,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from routes import router
 from events import close_producer
 from consumer import ShippingConsumer
+from database import initialize_database
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    await asyncio.to_thread(initialize_database)
     consumer = ShippingConsumer()
     consumer.start()
     try:

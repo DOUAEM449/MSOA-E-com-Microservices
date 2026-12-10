@@ -28,7 +28,7 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "<port>"]   # Q7b
 | inventory | `services/inventory` | 8083 + 50051 (gRPC) | Amal (`docs/lab6-inventory-answers.md`, PR #31) |
 | orders | `services/orders` | 8084 | À compléter par le responsable |
 | payments | `services/payments` | 8085 | À compléter par le responsable |
-| shipping | `services/shipping` | 8086 | À compléter par le responsable |
+| shipping | `services/shipping` | 8086 | Imane ([`lab6-shipping-answers.md`](lab6-shipping-answers.md)) |
 | analytics | `services/analytics` | 8087 | À compléter par le responsable |
 | api-gateway | `services/api-gateway` | 8080 | À compléter par le responsable |
 

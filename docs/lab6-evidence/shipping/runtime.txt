@@ -1,0 +1,105 @@
+$ docker network create lab6-shipping-3a3a1d33
+38dfba141c37fd59260d06b2588843a1f5e0fe7829dea3e7c93383add44380e9
+$ docker volume create lab6-shipping-3a3a1d33
+lab6-shipping-3a3a1d33
+$ docker image inspect --format "{{.Id}} {{.Size}} {{.Architecture}} {{json .RepoTags}}" shipping-service:1.0
+sha256:9393d8ba70047a431fb1ead0975ce59dc039044b6f78e5235100ffaee599f71e 229558183 amd64 ["shipping-service:1.0"]
+$ docker run --rm shipping-service:1.0 python --version
+Python 3.12.16
+$ docker run --rm shipping-service:1.0 python -c "from pathlib import Path; assert sorted(p.name for p in Path('db').iterdir()) == ['schema.sql', 'seed.sql']; print('Image database inputs: schema.sql and seed.sql')"
+Image database inputs: schema.sql and seed.sql
+$ docker run -d --name lab6-shipping-3a3a1d33-api --network lab6-shipping-3a3a1d33 -p 127.0.0.1::8086 --mount source=lab6-shipping-3a3a1d33,target=/app/db shipping-service:1.0
+7de9f7187446a7b2f0eb8e124993a3c24ce552c22476c06349aca4dc2290f87f
+$ docker port lab6-shipping-3a3a1d33-api 8086/tcp
+127.0.0.1:60208
+GET http://127.0.0.1:60208/health 200 {"status": "UP"}
+$ docker ps --filter name=lab6-shipping-3a3a1d33-api --format "{{.Names}} {{.Image}} {{.Status}} {{.Ports}}"
+lab6-shipping-3a3a1d33-api shipping-service:1.0 Up 2 seconds 127.0.0.1:60208->8086/tcp
+GET http://127.0.0.1:60208/api/shipments 200 [{"id": "shipment-demo-001", "orderId": "order-demo-001", "address": {"name": "Demo Customer", "address": "123 Main Street", "city": "Casablanca"}, "trackingNumber": "MSOA-DEMO001", "status": "DELIVERED", "createdAt": "2026-11-01T10:02:00Z", "updatedAt": "2026-11-03T15:00:00Z"}]
+GET http://127.0.0.1:60208/api/shipments/order/missing 404 {"message": "No shipment found for order missing"}
+POST http://127.0.0.1:60208/api/shipments 400 {"message": "orderId: Field required"}
+POST http://127.0.0.1:60208/api/shipments 503 {"message": "Orders service is unavailable"}
+$ docker stop lab6-shipping-3a3a1d33-api
+lab6-shipping-3a3a1d33-api
+$ docker rm lab6-shipping-3a3a1d33-api
+lab6-shipping-3a3a1d33-api
+$ docker run -d --name lab6-shipping-3a3a1d33-rabbit --network lab6-shipping-3a3a1d33 --network-alias rabbitmq rabbitmq:3.13-management
+01bf9de29ce352020d56b7a553a83ab0af9297ecbfc5b1a08c16380dba3479f2
+$ docker run -d --name lab6-shipping-3a3a1d33-kafka --network lab6-shipping-3a3a1d33 --network-alias kafka -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller -e KAFKA_LISTENERS=PLAINTEXT://:19092,CONTROLLER://:9093 -e KAFKA_ADVERTISED_LISTENERS=PLAINTEXT://kafka:19092 -e KAFKA_CONTROLLER_LISTENER_NAMES=CONTROLLER -e KAFKA_CONTROLLER_QUORUM_VOTERS=1@kafka:9093 -e KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=1 -e KAFKA_AUTO_CREATE_TOPICS_ENABLE=false apache/kafka:3.8.0
+727fdea9a73e5b1b9d4fee95701d2a29807f9f21fe06ed0671f5aa0aa2085fd9
+$ docker run -d --name lab6-shipping-3a3a1d33-orders --network lab6-shipping-3a3a1d33 --network-alias orders -e KAFKA_BOOTSTRAP_SERVERS=kafka:19092 -e KAFKA_TOPIC=ecommerce-events --tmpfs /app/test-data -e ORDERS_DB_PATH=/app/test-data/orders.db lab6-shipping-orders-check:local
+9abd44b01190b5c5b24e49fcd55f015045f60c6851ea6b47e47023175e05bae8
+$ docker exec lab6-shipping-3a3a1d33-orders python -c "from database import get_connection
+with get_connection() as conn:
+ conn.executemany('INSERT INTO orders VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [(i, 'lab6-user', 'Test Recipient', '12 Test Street', 'Rabat', 1, 'PAID', '2026-12-10T12:00:00Z') for i in ('lab6-rest', 'lab6-amqp')])"
+
+$ docker exec lab6-shipping-3a3a1d33-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:19092 --describe --topic ecommerce-events
+Topic: ecommerce-events	TopicId: bIX6TB4YTpGb0Cf06IQF5A	PartitionCount: 3	ReplicationFactor: 1	Configs:
+	Topic: ecommerce-events	Partition: 0	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr:
+	Topic: ecommerce-events	Partition: 1	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr:
+	Topic: ecommerce-events	Partition: 2	Leader: 1	Replicas: 1	Isr: 1	Elr: 	LastKnownElr:
+$ docker run -d --name lab6-shipping-3a3a1d33-api --network lab6-shipping-3a3a1d33 -p 127.0.0.1::8086 --mount source=lab6-shipping-3a3a1d33,target=/app/db -e ORDERS_URL=http://orders:8084 -e RABBITMQ_URL=amqp://[test credentials omitted]@rabbitmq:5672/%2F -e KAFKA_BOOTSTRAP_SERVERS=kafka:19092 -e KAFKA_TOPIC=ecommerce-events shipping-service:1.0
+3f0e3ae4d32878ba09495332a23232cc4f057b81a16dbb2a41f65b4f5a3f966d
+$ docker port lab6-shipping-3a3a1d33-api 8086/tcp
+127.0.0.1:60221
+GET http://127.0.0.1:60221/health 200 {"status": "UP"}
+POST http://127.0.0.1:60221/api/shipments 201 {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "PREPARING", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}
+POST http://127.0.0.1:60221/api/shipments 200 {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "PREPARING", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}
+PATCH http://127.0.0.1:60221/api/shipments/shipment-b2135545/status 200 {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "SHIPPED", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}
+PATCH http://127.0.0.1:60221/api/shipments/shipment-b2135545/status 200 {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "IN_TRANSIT", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}
+PATCH http://127.0.0.1:60221/api/shipments/shipment-b2135545/status 200 {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "DELIVERED", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}
+$ docker exec lab6-shipping-3a3a1d33-api python -c "import urllib.request; print(urllib.request.urlopen('http://orders:8084/api/orders/lab6-rest').read().decode())"
+{"id":"lab6-rest","userId":"lab6-user","customer":{"name":"Test Recipient","address":"12 Test Street","city":"Rabat"},"items":[],"total":1.0,"status":"DELIVERED","createdAt":"2026-12-10T12:00:00Z"}
+$ docker exec lab6-shipping-3a3a1d33-api python -c "import os, pika, sys; c = pika.BlockingConnection(pika.URLParameters(os.environ['RABBITMQ_URL'])); ch = c.channel(); ch.confirm_delivery(); ch.basic_publish('', 'shipping_requests', sys.argv[1].encode(), pika.BasicProperties(content_type='application/json', delivery_mode=2), mandatory=True); c.close(); print('Broker confirmed ShipmentRequested')" "{\"type\": \"ShipmentRequested\", \"messageId\": \"7d0f6806-e7ef-4381-8237-0de5383d2667\", \"orderId\": \"lab6-amqp\", \"paymentId\": \"lab6-payment\", \"address\": {\"name\": \"Test Recipient\", \"address\": \"12 Test Street\", \"city\": \"Rabat\"}, \"occurredAt\": \"2026-12-10T12:00:00Z\"}"
+Broker confirmed ShipmentRequested <string>:1: DeprecationWarning: BlockingConnection is deprecated and will be removed in Pika 2.0. Use Connection instead, which runs its own IOLoop on a background thread and provides a thread-safe blocking API that does not stall heartbeats on slow message processing. See https://pika.github.io/pika/latest/modules/adapters/thread_safe/
+GET http://127.0.0.1:60221/api/shipments/order/lab6-amqp 200 {"id": "shipment-f870fc36", "orderId": "lab6-amqp", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-B8RWLE", "status": "PREPARING", "createdAt": "2026-12-10T02:14:43Z", "updatedAt": "2026-12-10T02:14:43Z"}
+$ docker exec lab6-shipping-3a3a1d33-rabbit rabbitmqctl list_queues name consumers messages_ready messages_unacknowledged
+Timeout: 60.0 seconds ...
+Listing queues for vhost / ...
+name	consumers	messages_ready	messages_unacknowledged
+shipping_requests	1	0	0
+INFO:     Listening on shipping_requests
+INFO:     Received ShipmentRequested order=lab6-amqp message=7d0f6806-e7ef-4381-8237-0de5383d2667 redelivered=False
+INFO:     Shipment persisted order=lab6-amqp shipment=shipment-f870fc36 created=True
+INFO:     ACK order=lab6-amqp redelivered=False
+$ docker stop lab6-shipping-3a3a1d33-api
+lab6-shipping-3a3a1d33-api
+$ docker rm lab6-shipping-3a3a1d33-api
+lab6-shipping-3a3a1d33-api
+$ docker run -d --name lab6-shipping-3a3a1d33-api --network lab6-shipping-3a3a1d33 -p 127.0.0.1::8086 --mount source=lab6-shipping-3a3a1d33,target=/app/db -e ORDERS_URL=http://orders:8084 -e RABBITMQ_URL=amqp://[test credentials omitted]@rabbitmq:5672/%2F -e KAFKA_BOOTSTRAP_SERVERS=kafka:19092 -e KAFKA_TOPIC=ecommerce-events shipping-service:1.0
+6042d0a4986c61875ebff49dc2282d4ff405a80cb73d5b9e93e1d83441757762
+$ docker port lab6-shipping-3a3a1d33-api 8086/tcp
+127.0.0.1:60234
+GET http://127.0.0.1:60234/health 200 {"status": "UP"}
+GET http://127.0.0.1:60234/api/shipments/order/lab6-rest 200 {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "DELIVERED", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}
+GET http://127.0.0.1:60234/api/shipments/order/lab6-amqp 200 {"id": "shipment-f870fc36", "orderId": "lab6-amqp", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-B8RWLE", "status": "PREPARING", "createdAt": "2026-12-10T02:14:43Z", "updatedAt": "2026-12-10T02:14:43Z"}
+GET http://127.0.0.1:60234/api/shipments 200 [{"id": "shipment-f870fc36", "orderId": "lab6-amqp", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-B8RWLE", "status": "PREPARING", "createdAt": "2026-12-10T02:14:43Z", "updatedAt": "2026-12-10T02:14:43Z"}, {"id": "shipment-b2135545", "orderId": "lab6-rest", "address": {"name": "Test Recipient", "address": "12 Test Street", "city": "Rabat"}, "trackingNumber": "MSOA-C817LQ", "status": "DELIVERED", "createdAt": "2026-12-10T02:14:42Z", "updatedAt": "2026-12-10T02:14:42Z"}, {"id": "shipment-demo-001", "orderId": "order-demo-001", "address": {"name": "Demo Customer", "address": "123 Main Street", "city": "Casablanca"}, "trackingNumber": "MSOA-DEMO001", "status": "DELIVERED", "createdAt": "2026-11-01T10:02:00Z", "updatedAt": "2026-11-03T15:00:00Z"}]
+$ docker exec lab6-shipping-3a3a1d33-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server kafka:19092 --topic ecommerce-events --from-beginning --max-messages 7 --timeout-ms 15000
+{"eventId": "108a6eb4-00fd-4d3f-a22a-cad4adb2c063", "eventType": "ShipmentCreated", "source": "shipping", "occurredAt": "2026-12-10T02:14:42.355Z", "orderId": "lab6-rest", "data": {"shipmentId": "shipment-b2135545", "trackingNumber": "MSOA-C817LQ", "city": "Rabat"}}
+{"eventId": "efd533b7-c2b3-4ca7-800d-84833dc630c4", "eventType": "OrderStatusChanged", "source": "orders", "occurredAt": "2026-12-10T02:14:42.411Z", "orderId": "lab6-rest", "data": {"from": "PAID", "to": "SHIPPED"}}
+{"eventId": "7c1bc74b-0a91-4417-b49b-1b34e8596ec3", "eventType": "ShipmentStatusChanged", "source": "shipping", "occurredAt": "2026-12-10T02:14:42.421Z", "orderId": "lab6-rest", "data": {"shipmentId": "shipment-b2135545", "from": "PREPARING", "to": "SHIPPED"}}
+{"eventId": "16b29b5c-93dc-4f21-950e-4e5cef5b09b5", "eventType": "ShipmentStatusChanged", "source": "shipping", "occurredAt": "2026-12-10T02:14:42.469Z", "orderId": "lab6-rest", "data": {"shipmentId": "shipment-b2135545", "from": "SHIPPED", "to": "IN_TRANSIT"}}
+{"eventId": "eea860df-8ef2-4156-a075-f9624069fd10", "eventType": "OrderStatusChanged", "source": "orders", "occurredAt": "2026-12-10T02:14:42.498Z", "orderId": "lab6-rest", "data": {"from": "SHIPPED", "to": "DELIVERED"}}
+{"eventId": "833e1c6e-973b-42b1-8dde-e51a52a20f5e", "eventType": "ShipmentStatusChanged", "source": "shipping", "occurredAt": "2026-12-10T02:14:42.505Z", "orderId": "lab6-rest", "data": {"shipmentId": "shipment-b2135545", "from": "IN_TRANSIT", "to": "DELIVERED"}}
+{"eventId": "e642baec-b831-4720-b575-1bc2498b20b6", "eventType": "ShipmentCreated", "source": "shipping", "occurredAt": "2026-12-10T02:14:43.848Z", "orderId": "lab6-amqp", "data": {"shipmentId": "shipment-f870fc36", "trackingNumber": "MSOA-B8RWLE", "city": "Rabat"}} Processed a total of 7 messages
+PASS: isolated and integrated Shipping checks
+$ docker stop lab6-shipping-3a3a1d33-api
+lab6-shipping-3a3a1d33-api
+$ docker rm lab6-shipping-3a3a1d33-api
+lab6-shipping-3a3a1d33-api
+$ docker stop lab6-shipping-3a3a1d33-orders
+lab6-shipping-3a3a1d33-orders
+$ docker rm lab6-shipping-3a3a1d33-orders
+lab6-shipping-3a3a1d33-orders
+$ docker stop lab6-shipping-3a3a1d33-kafka
+lab6-shipping-3a3a1d33-kafka
+$ docker rm lab6-shipping-3a3a1d33-kafka
+lab6-shipping-3a3a1d33-kafka
+$ docker stop lab6-shipping-3a3a1d33-rabbit
+lab6-shipping-3a3a1d33-rabbit
+$ docker rm lab6-shipping-3a3a1d33-rabbit
+lab6-shipping-3a3a1d33-rabbit
+$ docker volume rm lab6-shipping-3a3a1d33
+lab6-shipping-3a3a1d33
+$ docker network rm lab6-shipping-3a3a1d33
+lab6-shipping-3a3a1d33

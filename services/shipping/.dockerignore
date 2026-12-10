@@ -12,8 +12,17 @@ tests/
 postman/
 evidence/
 # Local SQLite data: the container creates its own from db/schema.sql + db/seed.sql
-db/*.db
-db/*.db-journal
+**/*.db
+**/*.db-journal
+**/*.db-wal
+**/*.db-shm
+# Temporary files and test logs
+**/*.tmp
+**/*.log
+**/*~
 # Secrets and VCS
 .env
+.env.*
 .git/
+.gitignore
+.gitattributes

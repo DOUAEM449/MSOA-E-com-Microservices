@@ -1,0 +1,62 @@
+### 7a - avant
+NAME           READY   UP-TO-DATE   AVAILABLE   AGE
+auth-service   3/3     3            3           91s
+desired(spec.replicas)=3  ready=3  available=3
+NAME                            READY   STATUS    RESTARTS   AGE   IP          NODE             NOMINATED NODE   READINESS GATES
+auth-service-84bcdd968c-gx8rk   1/1     Running   0          91s   10.1.0.11   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-xkk4x   1/1     Running   0          91s   10.1.0.10   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-zb7bs   1/1     Running   0          91s   10.1.0.12   docker-desktop   <none>           <none>
+
+### 7b - suppression de auth-service-84bcdd968c-gx8rk (10.1.0.11)
+23:19:52
+pod "auth-service-84bcdd968c-gx8rk" deleted from default namespace
+--- t+1s
+auth-service-84bcdd968c-gx8rk   0/1   Completed   0     93s   10.1.0.11   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-hb8xm   0/1   Running     0     1s    10.1.0.14   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-xkk4x   1/1   Running     0     93s   10.1.0.10   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-zb7bs   1/1   Running     0     93s   10.1.0.12   docker-desktop   <none>   <none>
+--- t+2s
+auth-service-84bcdd968c-hb8xm   0/1   Running   0     2s    10.1.0.14   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-xkk4x   1/1   Running   0     94s   10.1.0.10   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-zb7bs   1/1   Running   0     94s   10.1.0.12   docker-desktop   <none>   <none>
+--- t+3s
+auth-service-84bcdd968c-hb8xm   0/1   Running   0     4s    10.1.0.14   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-xkk4x   1/1   Running   0     96s   10.1.0.10   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-zb7bs   1/1   Running   0     96s   10.1.0.12   docker-desktop   <none>   <none>
+--- t+4s
+auth-service-84bcdd968c-hb8xm   0/1   Running   0     5s    10.1.0.14   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-xkk4x   1/1   Running   0     97s   10.1.0.10   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-zb7bs   1/1   Running   0     97s   10.1.0.12   docker-desktop   <none>   <none>
+--- t+5s
+auth-service-84bcdd968c-hb8xm   0/1   Running   0     6s    10.1.0.14   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-xkk4x   1/1   Running   0     98s   10.1.0.10   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-zb7bs   1/1   Running   0     98s   10.1.0.12   docker-desktop   <none>   <none>
+--- t+6s
+auth-service-84bcdd968c-hb8xm   1/1   Running   0     8s     10.1.0.14   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-xkk4x   1/1   Running   0     100s   10.1.0.10   docker-desktop   <none>   <none>
+auth-service-84bcdd968c-zb7bs   1/1   Running   0     100s   10.1.0.12   docker-desktop   <none>   <none>
+
+### 7c - événements
+38s         Normal   Pulled      pod/auth-nginx-665c4ff69c-mql2v     Successfully pulled image "nginx:1.27-alpine" in 10.948s (10.948s including waiting). Image size: 20984244 bytes.
+38s         Normal   Started     pod/auth-nginx-665c4ff69c-mql2v     Container started
+38s         Normal   Created     pod/auth-nginx-665c4ff69c-mql2v     Container created
+8s          Normal   Pulled      pod/auth-service-84bcdd968c-hb8xm   Container image "youssefelalem/auth-service:1.0" already present on machine and can be accessed by the pod
+8s          Normal   Scheduled   pod/auth-service-84bcdd968c-hb8xm   Successfully assigned default/auth-service-84bcdd968c-hb8xm to docker-desktop
+8s          Normal   Killing     pod/auth-service-84bcdd968c-gx8rk   Stopping container auth
+7s          Normal   Created     pod/auth-service-84bcdd968c-hb8xm   Container created
+7s          Normal   Started     pod/auth-service-84bcdd968c-hb8xm   Container started
+Events:
+  Type    Reason            Age   From                   Message
+  ----    ------            ----  ----                   -------
+  Normal  SuccessfulCreate  100s  replicaset-controller  Created pod: auth-service-84bcdd968c-gx8rk
+  Normal  SuccessfulCreate  100s  replicaset-controller  Created pod: auth-service-84bcdd968c-xkk4x
+  Normal  SuccessfulCreate  100s  replicaset-controller  Created pod: auth-service-84bcdd968c-zb7bs
+  Normal  SuccessfulCreate  8s    replicaset-controller  Created pod: auth-service-84bcdd968c-hb8xm
+
+### apres
+NAME           READY   UP-TO-DATE   AVAILABLE   AGE
+auth-service   3/3     3            3           100s
+NAME                            READY   STATUS    RESTARTS   AGE    IP          NODE             NOMINATED NODE   READINESS GATES
+auth-service-84bcdd968c-hb8xm   1/1     Running   0          8s     10.1.0.14   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-xkk4x   1/1     Running   0          100s   10.1.0.10   docker-desktop   <none>           <none>
+auth-service-84bcdd968c-zb7bs   1/1     Running   0          100s   10.1.0.12   docker-desktop   <none>           <none>

@@ -1,4 +1,3 @@
-
 const BACKEND_MODE = {
   AUTH: "rest",
   CATALOG: "rest",
@@ -8,13 +7,18 @@ const BACKEND_MODE = {
   SHIPPING: "rest",
 };
 
+// Lab 5: the frontend talks only to the API Gateway (single entry point).
+// The gateway routes each path (/api/auth, /products, /api/orders...) to the right service.
+// Override with VITE_GATEWAY_URL in .env.local if the gateway runs elsewhere.
+const GATEWAY_URL = import.meta.env.VITE_GATEWAY_URL ?? "http://127.0.0.1:8080";
+
 const API_URLS = {
-  AUTH: "http://127.0.0.1:8081",
-  CATALOG: "http://127.0.0.1:8082",
-  INVENTORY: "http://127.0.0.1:8083",
-  ORDERS: "http://127.0.0.1:8084",
-  PAYMENTS: "http://127.0.0.1:8085",
-  SHIPPING: "http://127.0.0.1:8086",
+  AUTH: GATEWAY_URL,
+  CATALOG: GATEWAY_URL,
+  INVENTORY: GATEWAY_URL,
+  ORDERS: GATEWAY_URL,
+  PAYMENTS: GATEWAY_URL,
+  SHIPPING: GATEWAY_URL,
 };
 
-export { BACKEND_MODE, API_URLS };
+export { BACKEND_MODE, API_URLS, GATEWAY_URL };

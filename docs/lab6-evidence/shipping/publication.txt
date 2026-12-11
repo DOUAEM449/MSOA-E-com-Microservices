@@ -1,0 +1,45 @@
+Docker Hub publication evidence
+The push excerpt omits repeated layer progress and unrelated image references.
+
+$ docker tag shipping-service:1.0 imaneibnchakroune9/shipping-service:1.0
+$ docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}} {{json .RepoTags}}' imaneibnchakroune9/shipping-service:1.0
+sha256:9393d8ba70047a431fb1ead0975ce59dc039044b6f78e5235100ffaee599f71e linux/amd64 ["imaneibnchakroune9/shipping-service:1.0","shipping-service:1.0"]
+
+$ docker push imaneibnchakroune9/shipping-service:1.0
+The push refers to repository [docker.io/imaneibnchakroune9/shipping-service]
+40748add9f4f: Mounted from library/python
+30cf67d7101c: Mounted from library/python
+286d8c291daa: Mounted from library/python
+e3e428093f5e: Mounted from library/python
+302abdc3fdbb: Pushed
+10966fbe5d72: Pushed
+dc9eb3d9bb50: Pushed
+314dc83ac2b7: Pushed
+db08ad83f046: Pushed
+1.0: digest: sha256:9393d8ba70047a431fb1ead0975ce59dc039044b6f78e5235100ffaee599f71e size: 856
+
+$ docker --config .lab6-anon --host npipe:////./pipe/dockerDesktopLinuxEngine pull --platform linux/amd64 imaneibnchakroune9/shipping-service:1.0
+1.0: Pulling from imaneibnchakroune9/shipping-service
+Digest: sha256:9393d8ba70047a431fb1ead0975ce59dc039044b6f78e5235100ffaee599f71e
+Status: Image is up to date for imaneibnchakroune9/shipping-service:1.0
+docker.io/imaneibnchakroune9/shipping-service:1.0
+
+Independent anonymous download via the Docker Hub registry HTTPS API.
+The Docker pull used an empty client configuration and could reuse the local engine's layers.
+The HTTPS check downloaded every blob and verified its size and SHA-256 digest.
+
+Docker Hub repository page: HTTP 200
+Docker Hub repository API: HTTP 200, is_private=false
+Docker Hub tag API: HTTP 200, name="1.0"
+Anonymous registry tag digest: sha256:9393d8ba70047a431fb1ead0975ce59dc039044b6f78e5235100ffaee599f71e
+Platform manifest digest: sha256:0611dc1129120449daa8651bbb84fc2c9efded0687500f5da90b18795cc28fb2
+Verified sha256:e333102def1754baadf8969274f2130993abd59d8462b7873cb58b5f0cd65591 (7155 bytes)
+Verified sha256:40748add9f4f6f944f334cbfc286590d6e93f60fb06f6ee7ffa1b894080ad861 (29842182 bytes)
+Verified sha256:30cf67d7101c07c55eef20970bc403fbde5f8600c2c4c38b4881a2da4fffb0b6 (1290225 bytes)
+Verified sha256:e3e428093f5e80791498526d73a46eabf0e69575dc10897cf47aa99120e41712 (12122319 bytes)
+Verified sha256:286d8c291daa64125703b22c3d009462bcae0b630eaa16ad5b934502c4917233 (248 bytes)
+Verified sha256:10966fbe5d72a8e7d3efa7298ff0807549344aebc800b49991a6798322b42ae0 (93 bytes)
+Verified sha256:314dc83ac2b718f37a95bd80fea536f7c5a5b51821278e450ca30435b1a5ba7a (208 bytes)
+Verified sha256:db08ad83f04645fd5fa6d68f976ef333c0e11ca8d7105a97f8de1a32dd7f6287 (12275786 bytes)
+Verified sha256:dc9eb3d9bb50efe63923b20cef07833bc6751e23c3368e4bd53e90d6e9e62a60 (11882 bytes)
+Downloaded and verified linux/amd64 configuration and 8 layers (55550098 bytes) anonymously without Docker's local image store.

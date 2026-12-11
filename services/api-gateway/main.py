@@ -76,11 +76,10 @@ def create_app(
         else config.static_services()
     )
 
-    # Imane's in-memory Registry.
+    # Dynamic in-memory Registry.
     app.state.registry = registry.Registry()
 
     # Preserve compatibility with tests that explicitly inject services.
-    # The normal application starts with an empty Registry.
     if services is not None:
         for name, address in services.items():
             app.state.registry.register(name, address)
@@ -88,12 +87,7 @@ def create_app(
     # ── Middlewares ─────────────────────────────────────────────
 
     # Starlette executes the last-added middleware first.
-    # ActivityMiddleware intercepts requests and records activity.
     app.add_middleware(ActivityMiddleware)
-
-    # When Imane's DesktopGuardMiddleware is available, add it BEFORE
-    # ActivityMiddleware so ActivityMiddleware executes first:
-    # app.add_middleware(DesktopGuardMiddleware)
 
     # ── Gateway routes ──────────────────────────────────────────
 
@@ -104,7 +98,7 @@ def create_app(
             "service": "api-gateway",
         }
 
-    # Imane's Registry endpoints:
+    # Registry endpoints:
     # POST /registry/register
     # GET  /registry/services
     app.include_router(registry.router)
@@ -129,8 +123,7 @@ def create_app(
                 },
             )
 
-        # 2. Resolve its current address using Amal's resolver
-        # and Imane's Registry.
+        # 2. Resolve the current address through the Registry.
         base_url = discovery.resolve(
             service_name,
             request.app.state.registry.all(),
@@ -145,6 +138,7 @@ def create_app(
             )
 
         # 3. Forward the request to the resolved service.
+        # proxy.forward handles upstream connection errors and timeouts.
         return await proxy.forward(
             request,
             base_url,

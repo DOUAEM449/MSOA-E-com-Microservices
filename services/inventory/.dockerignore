@@ -1,12 +1,30 @@
-
+@'
+# Python virtual environments
 .venv/
 venv/
+
+# Python cache
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
+
+# Tests and generated reports
+tests/
 .coverage
 htmlcov/
-.git/
+
+# Local tools and evidence
+postman/
+evidence/
+
+# Local SQLite database files
+db/*.db
+db/*.db-journal
+db/*.db-shm
+db/*.db-wal
+
+# Secrets and version control
 .env
-db/inventory.db
+.git/
+'@ | Set-Content -Encoding utf8 services/inventory/.dockerignore

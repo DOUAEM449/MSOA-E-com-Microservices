@@ -4,7 +4,7 @@
 |---|---|---|
 | Part I — Analyse (Q1–Q3) | à répartir | À compléter |
 | Part II — Dockerfile de chaque service (Q4–Q9) | chaque membre, pour son service | Dockerfiles présents ; réponses : voir ci-dessous |
-| Part III — Docker Hub + Compose (Q10–Q13) | Douae (leader) + chaque membre pour `docker push` | Compose prêt et testé ; images à publier |
+| Part III — Docker Hub + Compose (Q10–Q13) | Douae (leader) + chaque membre pour `docker push` | Compose prêt et testé ; images publiées (voir `.env.example`) |
 
 ## Part II — un Dockerfile par service
 

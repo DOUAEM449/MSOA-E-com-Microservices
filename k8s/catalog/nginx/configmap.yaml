@@ -1,0 +1,18 @@
+﻿apiVersion: v1
+data:
+  nginx.conf: "events {\r\n    worker_connections 1024;\r\n}\r\n\r\nhttp {\r\n    resolver
+    10.96.0.10 valid=5s ipv6=off;\r\n\r\n    server {\r\n        listen 80;\r\n\r\n
+    \       location / {\r\n            set $catalog_backend catalog-service.default.svc.cluster.local:8082;\r\n\r\n
+    \           proxy_pass http://$catalog_backend;\r\n            proxy_set_header
+    Host $host;\r\n            proxy_set_header X-Real-IP $remote_addr;\r\n\r\n            add_header
+    X-Upstream-Addr $upstream_addr always;\r\n        }\r\n    }\r\n}"
+kind: ConfigMap
+metadata:
+  annotations:
+    kubectl.kubernetes.io/last-applied-configuration: |
+      {"apiVersion":"v1","data":{"nginx.conf":"events {\r\n    worker_connections 1024;\r\n}\r\n\r\nhttp {\r\n    resolver 10.96.0.10 valid=5s ipv6=off;\r\n\r\n    server {\r\n        listen 80;\r\n\r\n        location / {\r\n            set $catalog_backend catalog-service.default.svc.cluster.local:8082;\r\n\r\n            proxy_pass http://$catalog_backend;\r\n            proxy_set_header Host $host;\r\n            proxy_set_header X-Real-IP $remote_addr;\r\n\r\n            add_header X-Upstream-Addr $upstream_addr always;\r\n        }\r\n    }\r\n}"},"kind":"ConfigMap","metadata":{"annotations":{},"name":"nginx-config","namespace":"default"}}
+  creationTimestamp: "2026-12-15T16:25:42Z"
+  name: nginx-config
+  namespace: default
+  resourceVersion: "38537"
+  uid: 8e7643ee-75f7-40b1-b1cc-7a641a9afecb

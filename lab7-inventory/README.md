@@ -1,4 +1,13 @@
-# PART I — ANALYSIS
+﻿# LAB 7 â€” ORCHESTRATION OF MICROSERVICES
+
+**Microservice:** Inventory
+**Course:** Microservice-Oriented Architectures
+**Kubernetes Environment:** Docker Desktop
+**Docker Image:** `amalguerdani/inventory-service:lab6`
+
+---
+
+# PART I â€” ANALYSIS
 
 ## Question 1. What could explain the recurring failures of the original server? Why does the failure of this single machine affect the availability of the entire application?
 
@@ -17,7 +26,7 @@ Distributing microservices across multiple servers and using Kubernetes can impr
 
 ---
 
-# PART II — DEPLOYMENT WITH KUBERNETES
+# PART II â€” DEPLOYMENT WITH KUBERNETES
 
 ## Question 2. Deployment configuration
 
@@ -81,13 +90,15 @@ Both ports are preserved to maintain the existing microservice functionalities.
 
 The Inventory microservice uses the environment variable `INVENTORY_DB_PATH` to define the location of its SQLite database.
 
-This variable specifies the database file path inside the container.
+This variable specifies the database file path inside the container:
+
+`/data/inventory.db`
 
 ### 2.g. Identify the CPU and memory requirements of your containerized microservice and configure the corresponding resource requests and limits using the resources field. Justify the selected values.
 
 **Answer:**
 
-The following initial resource values are proposed for the Inventory microservice:
+The following initial resource values are configured for the Inventory microservice:
 
 - CPU Request: `100m`
 - CPU Limit: `500m`
@@ -96,7 +107,7 @@ The following initial resource values are proposed for the Inventory microservic
 
 These values represent an initial estimate for a lightweight microservice that handles stock consultation and reservation operations.
 
-Requests define the resources required by the container, while limits specify the maximum resources it can use.
+Requests define the resources requested by the container for scheduling, while limits specify the maximum resources it can use.
 
 These values can be adjusted after monitoring the actual resource consumption during execution.
 
@@ -104,7 +115,11 @@ These values can be adjusted after monitoring the actual resource consumption du
 
 **Answer:**
 
-The `deployment.yaml` file combines all the previous configurations, including the Deployment identity, replica count, labels, Docker image, listening ports, environment variables, and CPU and memory resources.
+The `deployment.yaml` file is located at:
+
+`services/inventory/k8s/deployment.yaml`
+
+It combines all the previous configurations, including the Deployment identity, replica count, labels, Docker image, listening ports, environment variables, and CPU and memory resources.
 
 It describes the desired state of the Inventory microservice within Kubernetes.
 
@@ -127,9 +142,9 @@ A Service provides a stable network endpoint that allows other components to com
 
 **Answer:**
 
-The chosen Service name is `inventory-service`.
+The chosen Service name is `inventory`.
 
-It identifies the Service associated with the Inventory microservice.
+It identifies the Kubernetes Service associated with the Inventory microservice and provides a stable internal endpoint for accessing its Pods.
 
 ### 3.c. Define the selector that associates your Service with the Pods created in Question 2.
 
@@ -164,7 +179,11 @@ It makes the microservice accessible only from within the Kubernetes cluster. It
 
 **Answer:**
 
-The `service.yaml` file contains the Inventory Service configuration, including its name, selector, REST and gRPC ports, and ClusterIP type.
+The `service.yaml` file is located at:
+
+`services/inventory/k8s/service.yaml`
+
+It contains the Inventory Service configuration, including its name, selector, REST and gRPC ports, and ClusterIP type.
 
 It provides a stable access point for communication with the Inventory microservice.
 
@@ -179,8 +198,8 @@ It provides a stable access point for communication with the Inventory microserv
 The following commands apply the Deployment and Service configurations to the Kubernetes cluster:
 
 ```powershell
-kubectl apply -f .\lab7-inventory\deployment.yaml
-kubectl apply -f .\lab7-inventory\service.yaml
+kubectl apply -f .\services\inventory\k8s\deployment.yaml
+kubectl apply -f .\services\inventory\k8s\service.yaml
 ```
 
 The Deployment creates and manages the Inventory Pods, while the Service provides a stable network endpoint.
@@ -218,7 +237,7 @@ The verification confirmed that all three Pods were running and ready. The Deplo
 Port forwarding was used to access the Inventory Service temporarily from the local machine:
 
 ```powershell
-kubectl port-forward service/inventory-service 8083:8083
+kubectl port-forward service/inventory 8083:8083
 ```
 
 The REST endpoint was tested using:
@@ -236,7 +255,7 @@ This confirms that the Inventory REST endpoint remained functional after deploym
 
 ---
 
-# PART III — FAULT TOLERANCE AND LOAD BALANCING
+# PART III â€” FAULT TOLERANCE AND LOAD BALANCING
 
 ## Question 5. Load balancing configuration
 
@@ -260,13 +279,15 @@ More powerful servers can receive a greater number of requests than servers with
 
 Weighted Round Robin therefore helps use available resources more efficiently and prevents lower-capacity servers from becoming overloaded.
 
+**Implementation note:** This is the proposed strategy for the five-server infrastructure described in the assignment. The practical Kubernetes environment used for this lab runs three Inventory replicas on the local Docker Desktop cluster.
+
 ### 5.b. Create a NGINX configuration file (nginx.conf) that distributes incoming requests among the three replicas of your microservice using the chosen balancing strategy. Assign different weights to the replicas and justify your choices.
 
 **Answer:**
 
 The Weighted Round Robin strategy can assign different weights to the three Inventory replicas.
 
-For example, the following weights can be used:
+For example, the following illustrative weights can be used:
 
 - Replica 1: weight 1.
 - Replica 2: weight 2.
@@ -275,6 +296,10 @@ For example, the following weights can be used:
 A replica with a higher weight is expected to receive a proportionally larger share of requests.
 
 These weights are illustrative values for demonstrating weighted load balancing. In a real deployment, they should reflect the actual processing capacities of the servers hosting the replicas.
+
+The initial configuration used individual Pod IP addresses and weights. However, this approach has a limitation: Pod IP addresses can change when Kubernetes replaces Pods.
+
+For the final practical configuration, the upstream was changed to use the stable Kubernetes Service name `inventory`. Therefore, the final NGINX configuration does not apply individual weights to the three Pods.
 
 ---
 
@@ -286,23 +311,25 @@ These weights are illustrative values for demonstrating weighted load balancing.
 
 Each Kubernetes Pod has its own internal IP address.
 
-The three Inventory Pod IP addresses were retrieved using:
+The three Inventory Pod IP addresses can be retrieved using:
 
 ```powershell
 kubectl get pods -l app=inventory -o wide
 ```
 
-The initial NGINX upstream configuration used the three Pod IP addresses:
+An initial NGINX upstream configuration used individual Pod IP addresses and illustrative weights.
+
+However, this configuration is sensitive to Pod replacement because Kubernetes can assign a different IP address to a replacement Pod.
+
+To avoid this problem, the final NGINX configuration uses the stable Kubernetes Service name `inventory`:
 
 ```nginx
 upstream inventory_backend {
-    server 10.1.0.10:8083 weight=1;
-    server 10.1.0.12:8083 weight=2;
-    server 10.1.0.11:8083 weight=3;
+    server inventory:8083;
 }
 ```
 
-This configuration allowed NGINX to communicate directly with the three Inventory replicas.
+The Kubernetes Service provides access to the available Inventory Pods without requiring NGINX to store their individual IP addresses.
 
 ### 6.b. Create the Kubernetes resources required to deploy NGINX using its official Docker image and the nginx.conf file prepared in Question 5.
 
@@ -310,8 +337,25 @@ This configuration allowed NGINX to communicate directly with the three Inventor
 
 The following Kubernetes resources were created to deploy NGINX:
 
-- **ConfigMap:** Stores the `nginx.conf` configuration file and makes it available to the NGINX container.
-- **Deployment:** Creates and manages the NGINX Pod using the official NGINX Docker image.
+- **ConfigMap:** Named `inventory-nginx-conf`. It stores the `nginx.conf` configuration file and makes it available to the NGINX container.
+- **Deployment:** Named `nginx-lb`. It creates and manages the NGINX Pod using the official NGINX Docker image.
+- **Service:** Named `nginx-lb-service`. It provides external access to NGINX through a NodePort.
+
+The Kubernetes files are located in:
+
+`services/inventory/k8s/nginx/`
+
+The NGINX Deployment mounts the ConfigMap at:
+
+`/etc/nginx/nginx.conf`
+
+The resources can be applied using:
+
+```powershell
+kubectl apply -f .\services\inventory\k8s\nginx\nginx-configmap.yaml
+kubectl apply -f .\services\inventory\k8s\nginx\nginx-deployment.yaml
+kubectl apply -f .\services\inventory\k8s\nginx\nginx-service.yaml
+```
 
 This approach separates the NGINX configuration from the container execution environment.
 
@@ -321,15 +365,27 @@ This approach separates the NGINX configuration from the container execution env
 
 A Kubernetes Service named `nginx-lb-service` was created to provide a stable access point to NGINX.
 
-The Service uses the **NodePort** type and exposes port `30080` on the Kubernetes node.
+The Service uses the **NodePort** type and exposes port `30083` on the Kubernetes node.
 
-Port forwarding was also used to access NGINX locally through port `8091`.
+The NGINX Service configuration is located at:
+
+`services/inventory/k8s/nginx/nginx-service.yaml`
+
+For local testing, port forwarding can also be used:
+
+```powershell
+kubectl port-forward service/nginx-lb-service 8091:80
+```
+
+NGINX can then be accessed through:
+
+`http://localhost:8091`
 
 ### 6.d. Deploy NGINX and verify that incoming requests are distributed according to the assigned weights.
 
 **Answer:**
 
-NGINX was successfully deployed in the Kubernetes cluster.
+NGINX was deployed successfully in the Kubernetes cluster.
 
 Its configuration was checked using:
 
@@ -346,7 +402,9 @@ The NGINX Service was accessed through port forwarding, and the Inventory REST e
 
 The HTTP requests were successful. However, the actual weighted distribution between individual Pods was not measured.
 
-After the Pod recovery test, the NGINX configuration was changed to use the stable Kubernetes Service as its backend. Therefore, Kubernetes handles the distribution between the Inventory replicas instead of NGINX applying individual Pod weights.
+After the Pod recovery test, the NGINX configuration was changed to use the stable Kubernetes Service `inventory` as its backend.
+
+Therefore, Kubernetes handles backend selection through the Service instead of NGINX applying individual Pod weights.
 
 ---
 
@@ -397,7 +455,7 @@ This process restored the Inventory Deployment to three running Pods without req
 
 The deleted Pod had the following IP address:
 
-- Deleted Pod: `10.1.0.10`
+- Deleted Pod IP: `10.1.0.10`
 
 Kubernetes automatically created a replacement Pod with a different name and IP address:
 
@@ -420,11 +478,11 @@ To solve this problem, the NGINX upstream configuration was updated to use the s
 
 ```nginx
 upstream inventory_backend {
-    server inventory-service:8083;
+    server inventory:8083;
 }
 ```
 
-The ConfigMap was updated and the NGINX Deployment was restarted.
+The ConfigMap was renamed to `inventory-nginx-conf`, updated and mounted into the NGINX Deployment.
 
 The new configuration was verified successfully using:
 
@@ -432,7 +490,13 @@ The new configuration was verified successfully using:
 kubectl exec deployment/nginx-lb -- nginx -T
 ```
 
-The EndpointSlice verification showed the three active Inventory endpoints:
+The EndpointSlice was inspected using:
+
+```powershell
+kubectl get endpointslice -l kubernetes.io/service-name=inventory -o wide
+```
+
+The verification identified the three active Inventory endpoints:
 
 - `10.1.0.11:8083`
 - `10.1.0.12:8083`
@@ -449,11 +513,15 @@ All requests returned the expected Inventory response.
 
 This confirms that the service remained accessible after the replacement of the Pod.
 
-The selected solution uses the stable Kubernetes Service as the NGINX backend. Kubernetes automatically updates the Service endpoints and distributes requests among the available replicas. However, individual NGINX weights are no longer applied to the Pods.
+The selected solution uses the stable Kubernetes Service as the NGINX backend. Kubernetes manages the Service endpoints and selects available backend Pods.
 
-# PART IV – New Version Deployment
+However, the 15 successful requests do not independently prove an equal distribution of requests among the three individual Pods. Individual NGINX weights are not applied in the final configuration.
 
-## Q8. Compare Rolling, Blue/Green and Canary deployments in terms of resource consumption during the transition from version 1.0 to version 2.0.
+---
+
+# PART IV â€” NEW VERSION DEPLOYMENT
+
+## Question 8. Compare Rolling, Blue/Green and Canary deployments in terms of resource consumption during the transition from version 1.0 to version 2.0.
 
 **Answer:**
 
@@ -465,7 +533,7 @@ The three deployment strategies have different resource requirements:
 
 **Conclusion:** Rolling Deployment generally offers a good balance between resource consumption and application availability. Blue/Green requires more resources, while Canary allows a gradual introduction of the new version.
 
-## Q9. For each strategy, explain how incoming requests would be distributed between the two versions throughout the transition.
+## Question 9. For each strategy, explain how incoming requests would be distributed between the two versions throughout the transition.
 
 **Answer:**
 
@@ -477,7 +545,7 @@ Incoming requests are distributed differently depending on the deployment strate
 
 **Conclusion:** Canary Deployment provides gradual traffic exposure, Blue/Green Deployment allows a complete traffic switch, and Rolling Deployment progressively replaces application instances.
 
-## Q10. Suppose version 2.0 introduces an unexpected defect. Compare the three strategies in terms of their impact on users and rollback mechanisms.
+## Question 10. Suppose version 2.0 introduces an unexpected defect. Compare the three strategies in terms of their impact on users and rollback mechanisms.
 
 **Answer:**
 
@@ -489,7 +557,7 @@ If version 2.0 introduces an unexpected defect, each deployment strategy provide
 
 For a Kubernetes Rolling Deployment, the following commands can be used:
 
-```bash
+```powershell
 # Display deployment history
 kubectl rollout history deployment/inventory-deployment
 
@@ -502,7 +570,7 @@ kubectl rollout undo deployment/inventory-deployment
 
 **Conclusion:** Blue/Green provides a fast traffic rollback, Canary limits the initial impact of defects, and Rolling Deployment provides a built-in Kubernetes rollback mechanism.
 
-## Q11. Based on your previous analysis and the company's infrastructure constraints, recommend the most appropriate deployment strategy. Justify your decision and illustrate the proposed transition from version 1.0 to version 2.0 with an architectural diagram.
+## Question 11. Based on your previous analysis and the company's infrastructure constraints, recommend the most appropriate deployment strategy. Justify your decision and illustrate the proposed transition from version 1.0 to version 2.0 with an architectural diagram.
 
 **Answer:**
 
@@ -513,7 +581,7 @@ This strategy is appropriate for the project for the following reasons:
 - It is natively supported by Kubernetes Deployments.
 - It progressively replaces old instances with new ones.
 - It does not require maintaining two complete environments simultaneously.
-- It helps maintain application availability during the transition.
+- It can help maintain application availability during the transition when readiness checks, application compatibility and sufficient capacity are configured correctly.
 - It provides deployment history and rollback capabilities.
 - It is suitable for a local Kubernetes environment with limited resources.
 
@@ -522,44 +590,100 @@ This strategy is appropriate for the project for the following reasons:
 The transition from version 1.0 to version 2.0 can be illustrated as follows:
 
 **Initial State:**
+
 All three replicas run version 1.0.
 
 **Transition State:**
+
 Kubernetes gradually creates version 2.0 Pods and terminates version 1.0 Pods according to the Deployment update strategy. During the transition, both versions may temporarily run simultaneously.
 
 **Final State:**
+
 All three replicas run version 2.0.
 
 ```text
                  CLIENT REQUESTS
                         |
                         v
-              KUBERNETES SERVICE
+               KUBERNETES SERVICE
                         |
                         v
               INVENTORY DEPLOYMENT
                         |
-          Rolling Update Transition
+               ROLLING UPDATE
                         |
              +----------+----------+
              |                     |
              v                     v
-       OLD VERSION             NEW VERSION
+       OLD VERSION            NEW VERSION
           v1.0                    v2.0
              |                     |
-       +-----+-----+         +-----+-----+
-       |     |     |         |           |
-      Pod   Pod   Pod       Pod         Pod
-       |     |     |         |           |
-       +-----+-----+---------+-----------+
+        +----+----+           +----+----+
+        |    |    |           |         |
+       Pod  Pod  Pod         Pod       Pod
+        |    |    |           |         |
+        +----+----+-----------+---------+
                         |
                         v
-              FINAL STATE: v2.0
-                  3 REPLICAS
+               FINAL STATE: v2.0
+                   3 REPLICAS
 ```
 
 **Conclusion:**
 
 Rolling Deployment is the most suitable choice for the Inventory Microservice because it provides a progressive update, reduces additional resource requirements, and supports rollback through Kubernetes. It offers a practical balance between application availability, resource consumption, and deployment simplicity.
 
-**Implementation Note:** In this lab, the Inventory Deployment currently runs version 1.0 using the Docker image `amalguerdani/inventory-service:lab6`. Version 2.0 is considered a hypothetical target for this analysis. A new version was not built or deployed as part of the practical implementation.
+**Implementation Note:**
+
+In this lab, the Inventory Deployment currently runs version 1.0 using the Docker image `amalguerdani/inventory-service:lab6`.
+
+Version 2.0 is considered a hypothetical target for this analysis. A new version was not built or deployed as part of the practical implementation.
+
+---
+
+# PROJECT STRUCTURE
+
+The Inventory Kubernetes configuration files are organized as follows:
+
+```text
+services/
+â””â”€â”€ inventory/
+    â”œâ”€â”€ .dockerignore
+    â”œâ”€â”€ Dockerfile
+    â””â”€â”€ k8s/
+        â”œâ”€â”€ deployment.yaml
+        â”œâ”€â”€ service.yaml
+        â””â”€â”€ nginx/
+            â”œâ”€â”€ nginx-configmap.yaml
+            â”œâ”€â”€ nginx-deployment.yaml
+            â”œâ”€â”€ nginx-service.yaml
+            â””â”€â”€ nginx.conf
+```
+
+The Lab 7 documentation and screenshots are kept in:
+
+```text
+lab7-inventory/
+â”œâ”€â”€ README.md
+â””â”€â”€ screenshots/
+```
+
+# FINAL IMPLEMENTATION SUMMARY
+
+| Component | Configuration |
+|---|---|
+| Inventory Deployment | `inventory-deployment` |
+| Inventory replicas | 3 |
+| Inventory Service | `inventory` |
+| Inventory Service type | ClusterIP |
+| REST port | 8083 |
+| gRPC port | 50051 |
+| Docker image | `amalguerdani/inventory-service:lab6` |
+| NGINX Deployment | `nginx-lb` |
+| NGINX ConfigMap | `inventory-nginx-conf` |
+| NGINX Service | `nginx-lb-service` |
+| NGINX Service type | NodePort |
+| NGINX NodePort | 30083 |
+| NGINX backend | `inventory:8083` |
+
+**Final note:** The practical implementation covers Kubernetes deployment, internal service discovery, NGINX integration, Pod recovery and HTTP connectivity tests. The version 2.0 deployment strategies are analyzed theoretically and were not implemented.

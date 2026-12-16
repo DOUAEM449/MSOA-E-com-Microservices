@@ -1,4 +1,4 @@
-@'
+
 # Python virtual environments
 .venv/
 venv/
@@ -27,4 +27,3 @@ db/*.db-wal
 # Secrets and version control
 .env
 .git/
-'@ | Set-Content -Encoding utf8 services/inventory/.dockerignore

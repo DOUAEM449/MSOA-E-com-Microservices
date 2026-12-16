@@ -1,4 +1,5 @@
-﻿apiVersion: apps/v1
+﻿
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: nginx-lb
@@ -21,10 +22,10 @@ spec:
             - name: http
               containerPort: 80
           volumeMounts:
-            - name: nginx-config
+            - name: inventory-nginx-conf
               mountPath: /etc/nginx/nginx.conf
               subPath: nginx.conf
       volumes:
-        - name: nginx-config
+        - name: inventory-nginx-conf
           configMap:
-            name: nginx-config
+            name: inventory-nginx-conf

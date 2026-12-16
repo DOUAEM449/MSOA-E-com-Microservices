@@ -1,0 +1,51 @@
+## payments alone (Orders not started)
+$ http://localhost:18095/
+{"service":"Payments Service","status":"UP","port":8085}
+-> HTTP 200
+$ http://localhost:18095/health
+{"status":"UP"}
+-> HTTP 200
+$ http://localhost:18095/api/payments
+[]
+-> HTTP 200
+$ http://localhost:18095/api/payments/order/none
+{"message":"No payment found for order none"}
+-> HTTP 404
+$ -X POST http://localhost:18095/api/payments -H Content-Type: application/json -d {}
+{"message":"orderId: Field required"}
+-> HTTP 400
+$ -X POST http://localhost:18095/api/payments -H Content-Type: application/json -d {"orderId":"lab6-pay","method":"CARD"}
+{"message":"Orders service is unavailable"}
+-> HTTP 503
+
+## payments + Orders + RabbitMQ + Kafka + Shipping (real containers; test order inserted directly in the temporary Orders database)
+$ curl -X POST http://localhost:18095/api/payments -H Content-Type: application/json -d {"orderId":"lab6-pay","method":"CARD"}
+{"id":"payment-1acf3274","orderId":"lab6-pay","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-10T19:46:16Z"}
+-> HTTP 201
+$ curl -X POST http://localhost:18095/api/payments -H Content-Type: application/json -d {"orderId":"lab6-pay","method":"CARD"}
+{"message":"Order lab6-pay is not pending payment (current: PAID)"}
+-> HTTP 409
+$ curl -X POST http://localhost:18095/api/payments -H Content-Type: application/json -d {"orderId":"ghost","method":"CARD"}
+{"message":"Order ghost not found"}
+-> HTTP 404
+$ curl http://localhost:18095/api/payments/order/lab6-pay
+{"id":"payment-1acf3274","orderId":"lab6-pay","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-10T19:46:16Z"}
+-> HTTP 200
+# order seen by Orders
+{"id":"lab6-pay","userId":"user-1","customer":{"name":"Lab 6","address":"1 Test St","city":"Casablanca"},"items":[{"productId":2,"name":"Mouse","price":199.0,"quantity":1}],"total":199.0,"status":"PAID","createdAt":"2026-12-10T15:00:00Z"}
+# shipment created by Shipping from RabbitMQ
+{"id":"shipment-2dc12bf6","orderId":"lab6-pay","address":{"name":"Lab 6","address":"1 Test St","city":"Casablanca"},"trackingNumber":"MSOA-IQYPBD","status":"PREPARING","createdAt":"2026-12-10T19:46:17Z","updatedAt":"2026-12-10T19:46:17Z"}
+# Kafka events
+{"eventId": "51c4733f-fca2-4ca1-810b-68694fdccf44", "eventType": "OrderStatusChanged", "source": "orders", "occurredAt": "2026-12-10T19:46:16.687Z", "orderId": "lab6-pay", "data": {"from": "PENDING_PAYMENT", "to": "PAID"}}
+{"eventId": "c67ce64f-14c5-4913-bffa-f2e7b09d4531", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-10T19:46:16.736Z", "orderId": "lab6-pay", "data": {"paymentId": "payment-1acf3274", "amount": 199.0, "method": "CARD"}}
+{"eventId": "ba085dd8-75b7-4cd7-a204-9df0057ff2a0", "eventType": "ShipmentCreated", "source": "shipping", "occurredAt": "2026-12-10T19:46:17.105Z", "orderId": "lab6-pay", "data": {"shipmentId": "shipment-2dc12bf6", "trackingNumber": "MSOA-IQYPBD", "city": "Casablanca"}}
+
+## container removed and recreated on the same volume
+lab6pay-pay
+1072ddcd31fa12753b1bf3086a4365be7322404b5c8ff7172ed1a9686fec066b
+$ curl http://localhost:18095/api/payments/order/lab6-pay
+{"id":"payment-1acf3274","orderId":"lab6-pay","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-10T19:46:16Z"}
+-> HTTP 200
+payments.db
+schema.sql
+seed.sql

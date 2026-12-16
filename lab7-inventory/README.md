@@ -1,13 +1,13 @@
-﻿# LAB 7 â€” ORCHESTRATION OF MICROSERVICES
+﻿# LAB 7 — ORCHESTRATION OF MICROSERVICES
 
-**Microservice:** Inventory
-**Course:** Microservice-Oriented Architectures
-**Kubernetes Environment:** Docker Desktop
+**Microservice:** Inventory  
+**Course:** Microservice-Oriented Architectures  
+**Kubernetes Environment:** Docker Desktop  
 **Docker Image:** `amalguerdani/inventory-service:lab6`
 
 ---
 
-# PART I â€” ANALYSIS
+# PART I — ANALYSIS
 
 ## Question 1. What could explain the recurring failures of the original server? Why does the failure of this single machine affect the availability of the entire application?
 
@@ -26,7 +26,7 @@ Distributing microservices across multiple servers and using Kubernetes can impr
 
 ---
 
-# PART II â€” DEPLOYMENT WITH KUBERNETES
+# PART II — DEPLOYMENT WITH KUBERNETES
 
 ## Question 2. Deployment configuration
 
@@ -255,7 +255,7 @@ This confirms that the Inventory REST endpoint remained functional after deploym
 
 ---
 
-# PART III â€” FAULT TOLERANCE AND LOAD BALANCING
+# PART III — FAULT TOLERANCE AND LOAD BALANCING
 
 ## Question 5. Load balancing configuration
 
@@ -453,7 +453,7 @@ This process restored the Inventory Deployment to three running Pods without req
 
 **Answer:**
 
-The deleted Pod had the following IP address:
+During the earlier Pod replacement test, the deleted Pod had the following IP address:
 
 - Deleted Pod IP: `10.1.0.10`
 
@@ -496,11 +496,7 @@ The EndpointSlice was inspected using:
 kubectl get endpointslice -l kubernetes.io/service-name=inventory -o wide
 ```
 
-The verification identified the three active Inventory endpoints:
-
-- `10.1.0.11:8083`
-- `10.1.0.12:8083`
-- `10.1.0.16:8083`
+The final verification identified three active Inventory endpoints. Their IP addresses can change when Pods are replaced.
 
 Finally, 15 consecutive HTTP requests were sent through NGINX.
 
@@ -519,7 +515,7 @@ However, the 15 successful requests do not independently prove an equal distribu
 
 ---
 
-# PART IV â€” NEW VERSION DEPLOYMENT
+# PART IV — NEW VERSION DEPLOYMENT
 
 ## Question 8. Compare Rolling, Blue/Green and Canary deployments in terms of resource consumption during the transition from version 1.0 to version 2.0.
 
@@ -610,7 +606,7 @@ All three replicas run version 2.0.
                         v
               INVENTORY DEPLOYMENT
                         |
-               ROLLING UPDATE
+                 ROLLING UPDATE
                         |
              +----------+----------+
              |                     |
@@ -625,8 +621,8 @@ All three replicas run version 2.0.
         +----+----+-----------+---------+
                         |
                         v
-               FINAL STATE: v2.0
-                   3 REPLICAS
+              FINAL STATE: v2.0
+                  3 REPLICAS
 ```
 
 **Conclusion:**
@@ -647,25 +643,25 @@ The Inventory Kubernetes configuration files are organized as follows:
 
 ```text
 services/
-â””â”€â”€ inventory/
-    â”œâ”€â”€ .dockerignore
-    â”œâ”€â”€ Dockerfile
-    â””â”€â”€ k8s/
-        â”œâ”€â”€ deployment.yaml
-        â”œâ”€â”€ service.yaml
-        â””â”€â”€ nginx/
-            â”œâ”€â”€ nginx-configmap.yaml
-            â”œâ”€â”€ nginx-deployment.yaml
-            â”œâ”€â”€ nginx-service.yaml
-            â””â”€â”€ nginx.conf
+└── inventory/
+    ├── .dockerignore
+    ├── Dockerfile
+    └── k8s/
+        ├── deployment.yaml
+        ├── service.yaml
+        └── nginx/
+            ├── nginx-configmap.yaml
+            ├── nginx-deployment.yaml
+            ├── nginx-service.yaml
+            └── nginx.conf
 ```
 
 The Lab 7 documentation and screenshots are kept in:
 
 ```text
 lab7-inventory/
-â”œâ”€â”€ README.md
-â””â”€â”€ screenshots/
+├── README.md
+└── screenshots/
 ```
 
 # FINAL IMPLEMENTATION SUMMARY
@@ -686,4 +682,4 @@ lab7-inventory/
 | NGINX NodePort | 30083 |
 | NGINX backend | `inventory:8083` |
 
-**Final note:** The practical implementation covers Kubernetes deployment, internal service discovery, NGINX integration, Pod recovery and HTTP connectivity tests. The version 2.0 deployment strategies are analyzed theoretically and were not implemented.
+**Final Note:** The practical implementation covers Kubernetes deployment, internal service discovery, NGINX integration, Pod recovery and HTTP connectivity tests. The version 2.0 deployment strategies are analyzed theoretically and were not implemented.

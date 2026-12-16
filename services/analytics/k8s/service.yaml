@@ -1,0 +1,15 @@
+# Lab 7 - Q3: Service of the Analytics microservice
+# Stable name and IP in front of the 3 Pods, whatever their own IPs.
+apiVersion: v1                       # Q3a: Services are in the core API group
+kind: Service
+metadata:
+  name: analytics
+  labels:
+    app: analytics
+spec:
+  type: ClusterIP                    # Q3e: reached through the API Gateway, only from inside the cluster
+  selector:                          # Q3c: sends traffic to the Pods labelled app=analytics
+    app: analytics
+  ports:
+    - port: 8087                     # Q3d: port of the Service
+      targetPort: 8087               # Q3d: port the container listens on

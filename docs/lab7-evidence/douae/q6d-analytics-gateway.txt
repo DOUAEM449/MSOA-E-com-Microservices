@@ -1,0 +1,17 @@
+# Q6d - 130 requests through each NGINX (count, HTTP code, Pod), expected 60 / 40 / 30
+
+## analytics-nginx
+        server 10.244.0.20:8087 weight=6;   # analytics-service-6959b9df7d-wgvdf  ~ server E (24 cores)
+        server 10.244.0.21:8087 weight=4;   # analytics-service-6959b9df7d-pxxrj  ~ server D (16 cores)
+        server 10.244.0.22:8087 weight=3;   # analytics-service-6959b9df7d-9k8r7  ~ server C (12 cores)
+     60 200 10.244.0.20:8087
+     40 200 10.244.0.21:8087
+     30 200 10.244.0.22:8087
+
+## api-gateway-nginx
+        server 10.244.0.13:8080 weight=6;   # api-gateway-5b8448767b-g9wqh  ~ server E (24 cores)
+        server 10.244.0.14:8080 weight=4;   # api-gateway-5b8448767b-cqd8r  ~ server D (16 cores)
+        server 10.244.0.15:8080 weight=3;   # api-gateway-5b8448767b-29xgs  ~ server C (12 cores)
+     60 200 10.244.0.13:8080
+     40 200 10.244.0.14:8080
+     30 200 10.244.0.15:8080

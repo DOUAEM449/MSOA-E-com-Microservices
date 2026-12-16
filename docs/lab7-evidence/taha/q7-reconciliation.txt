@@ -1,0 +1,44 @@
+# Q7a: desired state vs actual state
+desired (spec.replicas)=3  actual (status.readyReplicas)=3
+NAME                                IP           READY
+payments-service-5688b47c4b-8bmwv   10.42.0.16   true
+payments-service-5688b47c4b-9z956   10.42.0.12   true
+payments-service-5688b47c4b-bwn9w   10.42.0.14   true
+
+# Q7b: simulate an instance failure: delete the Pod behind weight=6
+$ kubectl delete pod payments-service-5688b47c4b-8bmwv
+pod "payments-service-5688b47c4b-8bmwv" deleted from default namespace
+
+# Q7c: watch the reconciliation (the ReplicaSet recreates a Pod)
+--- t+0s  ready=2/3
+payments-service-5688b47c4b-8bmwv   10.42.0.16   true
+payments-service-5688b47c4b-9z956   10.42.0.12   true
+payments-service-5688b47c4b-bwn9w   10.42.0.14   true
+payments-service-5688b47c4b-dvqq9   <none>       false
+--- t+4s  ready=2/3
+payments-service-5688b47c4b-9z956   10.42.0.12   true
+payments-service-5688b47c4b-bwn9w   10.42.0.14   true
+payments-service-5688b47c4b-dvqq9   10.42.0.21   false
+--- t+7s  ready=2/3
+payments-service-5688b47c4b-9z956   10.42.0.12   true
+payments-service-5688b47c4b-bwn9w   10.42.0.14   true
+payments-service-5688b47c4b-dvqq9   10.42.0.21   false
+--- t+10s  ready=3/3
+payments-service-5688b47c4b-9z956   10.42.0.12   true
+payments-service-5688b47c4b-bwn9w   10.42.0.14   true
+payments-service-5688b47c4b-dvqq9   10.42.0.21   true
+
+11s         Normal    SuccessfulCreate                 replicaset/payments-service-5688b47c4b   Created pod: payments-service-5688b47c4b-dvqq9
+after: desired=3 ready=3
+
+# Q7d: replacement Pod vs deleted Pod
+deleted:     payments-service-5688b47c4b-8bmwv  10.42.0.16
+NAME                                IP           CREATED
+payments-service-5688b47c4b-9z956   10.42.0.12   2026-12-16T17:51:15Z
+payments-service-5688b47c4b-bwn9w   10.42.0.14   2026-12-16T17:51:15Z
+payments-service-5688b47c4b-dvqq9   10.42.0.21   2026-12-16T17:56:27Z
+
+# the replacement Pod reads the payments made before it existed (shared volume)
+$ curl http://10.42.0.21:8085/api/payments/order/a0d886ac-93ed-46c9-9b2d-44f66b9c21cd
+{"id":"payment-5496ecc5","orderId":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-16T17:52:31Z"}
+-> HTTP 200

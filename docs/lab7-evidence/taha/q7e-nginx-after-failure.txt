@@ -1,0 +1,37 @@
+# Q7e: 40 requests to NGINX after the replacement (curl timeout 4 s); nginx.conf still lists 10.42.0.16, the IP of the deleted Pod
+$ for i in $(seq 1 40); do curl -s -m 4 -o /dev/null -w "[%header{x-upstream}] HTTP=%{http_code}\n" http://127.0.0.1:30085/api/payments; done | sort | uniq -c
+     19 [10.42.0.12:8085] HTTP=200
+     14 [10.42.0.14:8085] HTTP=200
+      1 [10.42.0.16:8085, 10.42.0.12:8085] HTTP=200
+      6 [] HTTP=000
+
+# NGINX log
+10.42.0.1 "GET /api/payments HTTP/1.1" 499 -> 10.42.0.16:8085
+10.42.0.1 "GET /api/payments HTTP/1.1" 499 -> 10.42.0.16:8085
+10.42.0.1 "GET /api/payments HTTP/1.1" 499 -> 10.42.0.16:8085
+2026/12/16 17:57:07 [error] 29#29: *293 connect() failed (113: Host is unreachable) while connecting to upstream, client: 10.42.0.1, server: , request: "GET /api/payments HTTP/1.1", upstream: "http://10.42.0.16:8085/api/payments", host: "127.0.0.1:30085"
+
+# Proposed solution, tested: the upstream uses the Service name instead of Pod IPs
+upstream payments_backend {
+        server payments:8085;   # name of the Kubernetes Service, no Pod IP
+}
+configmap/payments-nginx-conf configured
+deployment.apps/payments-nginx restarted
+deployment "payments-nginx" successfully rolled out
+
+# 60 requests
+     60 [10.43.9.107:8085] HTTP=200
+# received by each Pod (kubectl logs):
+payments-service-5688b47c4b-9z956 10.42.0.12: 20 x 200
+payments-service-5688b47c4b-bwn9w 10.42.0.14: 17 x 200
+payments-service-5688b47c4b-dvqq9 10.42.0.21: 23 x 200
+
+$ kubectl delete pod payments-service-5688b47c4b-9z956
+pod "payments-service-5688b47c4b-9z956" deleted from default namespace
+deployment "payments-service" successfully rolled out
+# 60 requests again, NGINX neither edited nor restarted
+     60 [10.43.9.107:8085] HTTP=200
+# received by each Pod (kubectl logs):
+payments-service-5688b47c4b-bwn9w 10.42.0.14: 24 x 200
+payments-service-5688b47c4b-dvqq9 10.42.0.21: 17 x 200
+payments-service-5688b47c4b-hgnwj 10.42.0.23: 19 x 200

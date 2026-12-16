@@ -1,0 +1,57 @@
+# Lab 7 - Q2: Deployment of the Analytics microservice
+# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
+kind: Deployment
+metadata:
+  name: analytics-service            # Q2b: unique Deployment name
+  labels:
+    app: analytics
+spec:
+  replicas: 3                        # Q2c: one Pod per partition of the Kafka topic
+  selector:                          # Q2d: the Deployment manages the Pods with app=analytics
+    matchLabels:
+      app: analytics
+  template:
+    metadata:
+      labels:
+        app: analytics
+    spec:
+      containers:
+        - name: analytics            # Q2e: container name, Docker Hub image and port
+          image: douaemoussaoui1/analytics-service:1.0
+          ports:
+            - containerPort: 8087
+          env:                       # Q2f: where to read the events (Lab 4)
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: kafka:9092
+            - name: KAFKA_TOPIC
+              value: ecommerce-events
+          resources:                 # Q2g: measured in the running Pods (see answers)
+            requests:
+              cpu: 100m              # idle < 1 %, a few % of a core at 30 requests per second
+              memory: 96Mi           # measured 44 to 50 MiB
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:            # a Pod only receives traffic once it answers
+            httpGet:
+              path: /health
+              port: 8087
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:             # a Pod that stops answering is restarted
+            httpGet:
+              path: /health
+              port: 8087
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: analytics-data
+              mountPath: /app/db     # the service writes db/analytics.db
+      volumes:
+        # One SQLite file for the 3 Pods. They share the Kafka consumer group, so
+        # each Pod only receives the events of its own partition: with one database
+        # per Pod, /api/analytics/summary would show a third of the events.
+        - name: analytics-data
+          persistentVolumeClaim:
+            claimName: analytics-data

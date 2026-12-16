@@ -1,0 +1,15 @@
+# Lab 7: disk shared by the 3 Analytics Pods (SQLite file analytics.db)
+#
+# ReadWriteOnce = one NODE at a time. It works here because our cluster has a
+# single node. With Pods on five servers, the events should go to a shared
+# database server (PostgreSQL) instead.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: analytics-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

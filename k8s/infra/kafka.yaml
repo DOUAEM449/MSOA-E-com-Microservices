@@ -12,6 +12,8 @@ metadata:
     app: kafka
 spec:
   replicas: 1                      # a single KRaft broker is enough for the lab
+  strategy:
+    type: Recreate                 # two brokers must never open the same data files
   selector:
     matchLabels:
       app: kafka
@@ -42,6 +44,9 @@ spec:
             - { name: KAFKA_TRANSACTION_STATE_LOG_MIN_ISR, value: "1" }
             - { name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS, value: "0" }
             - { name: KAFKA_AUTO_CREATE_TOPICS_ENABLE, value: "false" }
+            # On the volume: without it, a restart of the container loses the topic
+            # and every event (kafka-init is a one-time Job, it does not run again).
+            - { name: KAFKA_LOG_DIRS, value: "/var/lib/kafka/data" }
             - { name: KAFKA_LOG_RETENTION_HOURS, value: "168" }
           resources:
             requests: { cpu: 250m, memory: 512Mi }
@@ -50,6 +55,26 @@ spec:
             tcpSocket: { port: 9092 }
             initialDelaySeconds: 10
             periodSeconds: 5
+          volumeMounts:
+            - name: kafka-data
+              mountPath: /var/lib/kafka/data
+      securityContext:
+        fsGroup: 1000                # the image runs as user 1000
+      volumes:
+        - name: kafka-data
+          persistentVolumeClaim:
+            claimName: kafka-data
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kafka-data
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi
 ---
 apiVersion: v1
 kind: Service

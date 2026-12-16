@@ -1,0 +1,74 @@
+# Lab 7 - Q2: Deployment of the API Gateway
+# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
+kind: Deployment
+metadata:
+  name: api-gateway                  # Q2b: unique Deployment name
+  labels:
+    app: api-gateway
+spec:
+  replicas: 3                        # Q2c: desired state = 3 Pods
+  selector:                          # Q2d: the Deployment manages the Pods with app=api-gateway
+    matchLabels:
+      app: api-gateway
+  template:
+    metadata:
+      labels:
+        app: api-gateway
+    spec:
+      containers:
+        - name: api-gateway          # Q2e: container name, Docker Hub image and port
+          image: douaemoussaoui1/api-gateway:1.0
+          ports:
+            - containerPort: 8080
+          env:                       # Q2f: services to register (logical name = Kubernetes Service)
+            - name: SERVICES
+              value: >-
+                auth-service=http://auth:8081
+                catalog-service=http://catalog:8082
+                inventory-service=http://inventory:8083
+                orders-service=http://orders:8084
+                payments-service=http://payments:8085
+                shipping-service=http://shipping:8086
+                events-analytics-service=http://analytics:8087
+          # The Service Registry (Lab 5) lives in the memory of each gateway process.
+          # A single "registrar" job, as in Docker Compose, would fill only one of the
+          # 3 Pods, and a replacement Pod would start empty (503 on every route).
+          # So every Pod fills its own registry when it starts. Kubernetes does not
+          # mark the Pod ready before this hook has finished.
+          lifecycle:
+            postStart:
+              exec:
+                command:
+                  - python
+                  - -c
+                  - |
+                    import os, time, httpx
+                    gw = "http://127.0.0.1:8080"
+                    for _ in range(60):
+                        try:
+                            httpx.get(gw + "/health", timeout=2).raise_for_status(); break
+                        except Exception:
+                            time.sleep(0.5)
+                    for pair in os.environ["SERVICES"].split():
+                        name, address = pair.split("=", 1)
+                        httpx.post(gw + "/registry/register", json={"name": name, "address": address}).raise_for_status()
+          resources:                 # Q2g: measured in the running Pods (see answers)
+            requests:
+              cpu: 100m              # idle < 1 %, a few % of a core at 30 requests per second
+              memory: 96Mi           # measured 44 to 50 MiB
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:            # a Pod only receives traffic once it answers
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:             # a Pod that stops answering is restarted
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10

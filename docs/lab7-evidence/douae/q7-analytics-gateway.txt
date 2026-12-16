@@ -1,0 +1,48 @@
+# Q7 - one Pod deleted per Deployment (the one with weight 6)
+
+## analytics-service
+desired/ready: 3/3
+$ kubectl delete pod analytics-service-6959b9df7d-wgvdf   (10.244.0.20)
+NAME                                READY  STATUS       IP       
+analytics-service-6959b9df7d-5xpbt  0/1    Running      10.244.0.30
+analytics-service-6959b9df7d-9k8r7  1/1    Running      10.244.0.22
+analytics-service-6959b9df7d-pxxrj  1/1    Running      10.244.0.21
+analytics-service-6959b9df7d-wgvdf  1/1    Terminating  10.244.0.20
+Waiting for deployment "analytics-service" rollout to finish: 2 of 3 updated replicas are available...
+Waiting for deployment "analytics-service" rollout to finish: 2 of 3 updated replicas are available...
+deployment "analytics-service" successfully rolled out
+NAME                                 READY   IP            AGE
+analytics-service-6959b9df7d-5xpbt   true    10.244.0.30   2026-12-16T18:52:03Z
+analytics-service-6959b9df7d-9k8r7   true    10.244.0.22   2026-12-16T18:44:34Z
+analytics-service-6959b9df7d-pxxrj   true    10.244.0.21   2026-12-16T18:44:34Z
+8s          Normal   SuccessfulCreate   replicaset/analytics-service-6959b9df7d   Created pod: analytics-service-6959b9df7d-5xpbt
+# Q7e: 39 requests through analytics-nginx, 4 s timeout
+     12 200 10.244.0.21:8087
+      9 200 10.244.0.22:8087
+     18 timeout 
+
+## api-gateway
+desired/ready: 3/3
+$ kubectl delete pod api-gateway-5b8448767b-g9wqh   (10.244.0.13)
+NAME                          READY  STATUS             IP       
+api-gateway-5b8448767b-29xgs  1/1    Running            10.244.0.15
+api-gateway-5b8448767b-cjxrl  0/1    ContainerCreating  <none>
+api-gateway-5b8448767b-cqd8r  1/1    Running            10.244.0.14
+Waiting for deployment "api-gateway" rollout to finish: 2 of 3 updated replicas are available...
+deployment "api-gateway" successfully rolled out
+NAME                           READY   IP            AGE
+api-gateway-5b8448767b-29xgs   true    10.244.0.15   2026-12-16T18:44:34Z
+api-gateway-5b8448767b-cjxrl   true    10.244.0.31   2026-12-16T18:53:24Z
+api-gateway-5b8448767b-cqd8r   true    10.244.0.14   2026-12-16T18:44:34Z
+13s         Normal   SuccessfulCreate   replicaset/api-gateway-5b8448767b         Created pod: api-gateway-5b8448767b-cjxrl
+# Q7e: 39 requests through api-gateway-nginx, 4 s timeout
+     12 200 10.244.0.14:8080
+      9 200 10.244.0.15:8080
+     18 timeout 
+
+## Registry of every gateway Pod after the replacement
+10.244.0.15: 7 services
+10.244.0.31: 7 services
+10.244.0.14: 7 services
+## Through the Services (not NGINX), 30 requests
+     30 200

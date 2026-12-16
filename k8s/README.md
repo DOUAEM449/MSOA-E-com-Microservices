@@ -27,7 +27,7 @@ Variables d'environnement utiles :
 - `ORDERS_URL=http://orders:8084` (payments, shipping).
 - Pour un client gRPC (orders → inventory) : `GRPC_DNS_RESOLVER=native`. Sans lui, la résolution DNS prend 3 s dans le cluster et les appels expirent.
 
-Ports NodePort des NGINX, pour ne pas se marcher dessus : auth `30081`, orders `30084`. Prenez `300` + les deux derniers chiffres de votre port (catalog `30082`, payments `30085`…).
+Ports NodePort des NGINX, pour ne pas se marcher dessus : gateway `30080`, auth `30081`, orders `30084`, analytics `30087`. Prenez `300` + les deux derniers chiffres de votre port (catalog `30082`, payments `30085`…).
 
 ## Lancer
 
@@ -44,3 +44,5 @@ kubectl get deployments,pods,services
 - **NodePort sur Docker Desktop.** En mode *kind*, le port 300xx n'est pas ouvert sur Windows. Testez NGINX avec `kubectl port-forward svc/<service>-nginx 18080:80`.
 - **SQLite et 3 réplicas.** Chaque Pod a sa propre base. Si votre service écrit des données, une écriture faite sur un Pod est invisible sur les autres. Orders partage un volume entre ses 3 Pods (`services/orders/k8s/pvc.yaml`) ; sinon, expliquez la limite dans vos réponses, comme Youssef pour Auth.
 - **Git Bash** transforme `/opt/...` en chemin Windows dans `kubectl exec`. Lancez d'abord `export MSYS_NO_PATHCONV=1`.
+- **Registre du gateway.** Il est en mémoire dans chaque Pod. Chaque Pod le remplit au démarrage avec la variable `SERVICES` de `services/api-gateway/k8s/deployment.yaml` : rien à enregistrer à la main si votre Service porte le nom du tableau.
+- **Kafka déjà lancé sans volume ?** La première version de `kafka.yaml` perdait le topic après un redémarrage. Faites `git pull`, puis `kubectl delete job kafka-init` et `kubectl apply -f k8s/infra/kafka.yaml`.

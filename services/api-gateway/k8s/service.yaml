@@ -1,0 +1,15 @@
+# Lab 7 - Q3: Service of the API Gateway
+# Stable name and IP in front of the 3 Pods, whatever their own IPs.
+apiVersion: v1                       # Q3a: Services are in the core API group
+kind: Service
+metadata:
+  name: api-gateway
+  labels:
+    app: api-gateway
+spec:
+  type: ClusterIP                    # Q3e: outside traffic enters through NGINX (nginx.yaml)
+  selector:                          # Q3c: sends traffic to the Pods labelled app=api-gateway
+    app: api-gateway
+  ports:
+    - port: 8080                     # Q3d: port of the Service
+      targetPort: 8080               # Q3d: port the container listens on

@@ -1,0 +1,52 @@
+# Q4 - Analytics and API Gateway, 2026-12-16 18:49
+$ kubectl get deploy / svc
+NAME                READY   UP-TO-DATE   AVAILABLE   AGE
+analytics-service   3/3     3            3           4m48s
+api-gateway         3/3     3            3           4m48s
+NAME          TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)    AGE
+analytics     ClusterIP   10.96.243.209   <none>        8087/TCP   4m48s
+api-gateway   ClusterIP   10.96.166.189   <none>        8080/TCP   4m48s
+
+$ kubectl get pods
+NAME                                 READY   IP
+analytics-service-6959b9df7d-9k8r7   true    10.244.0.22
+analytics-service-6959b9df7d-pxxrj   true    10.244.0.21
+analytics-service-6959b9df7d-wgvdf   true    10.244.0.20
+api-gateway-5b8448767b-29xgs         true    10.244.0.15
+api-gateway-5b8448767b-cqd8r         true    10.244.0.14
+api-gateway-5b8448767b-g9wqh         true    10.244.0.13
+
+## Number of services in the registry of each gateway Pod
+10.244.0.15: 7
+10.244.0.14: 7
+10.244.0.13: 7
+
+## 12 calls per route through the gateway Service (count, HTTP code)
+/products:  12 200 
+/api/inventory/1:  12 200 
+/api/auth/login:  12 405 
+/api/analytics/summary:  12 200 
+/api/payments:  12 502 
+/api/shipments:  12 502 
+(payments and shipping are not in the cluster yet: 502/504 expected)
+
+## 6 orders created through the gateway
+      6 201
+
+## Analytics summary read 12 times through the gateway
+     12 {"totalEvents":6,"totalOrdersTracked":6,"eventsByType":{"OrderCreated":6},"eventsBySource":{"orders":6}}
+
+## One Kafka partition per Analytics Pod
+TOPIC             PARTITION  CURRENT-OFFSET  LOG-END-OFFSET  LAG  HOST
+ecommerce-events  1          1               1               0    /10.244.0.21
+ecommerce-events  2          5               5               0    /10.244.0.20
+ecommerce-events  0          -               0               -    /10.244.0.22
+
+## CPU (ms) per Pod during 300 requests, and memory after (MiB)
+pod/analytics-service-6959b9df7d-9k8r7 cpu=652ms mem=47MiB
+pod/analytics-service-6959b9df7d-pxxrj cpu=56ms mem=44MiB
+pod/analytics-service-6959b9df7d-wgvdf cpu=394ms mem=50MiB
+pod/api-gateway-5b8448767b-29xgs cpu=550ms mem=45MiB
+pod/api-gateway-5b8448767b-cqd8r cpu=527ms mem=45MiB
+pod/api-gateway-5b8448767b-g9wqh cpu=580ms mem=45MiB
+elapsed 9715 ms

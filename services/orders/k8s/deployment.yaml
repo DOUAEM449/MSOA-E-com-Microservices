@@ -1,0 +1,69 @@
+# Lab 7 - Q2: Deployment of the Orders microservice (Douae)
+# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
+kind: Deployment
+metadata:
+  name: orders-service               # Q2b: unique Deployment name
+  labels:
+    app: orders
+spec:
+  replicas: 3                        # Q2c: desired state = 3 Pods
+  selector:                          # Q2d: the Deployment manages the Pods with app=orders
+    matchLabels:
+      app: orders
+  template:
+    metadata:
+      labels:
+        app: orders                  # Q2d: must match the selector above
+    spec:
+      containers:
+        - name: orders               # Q2e
+          image: douaemoussaoui1/orders-service:1.0   # Q2e: image pushed to Docker Hub in Lab 6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8084    # Q2e: uvicorn listens on 8084 (Dockerfile CMD)
+          env:                       # Q2f: addresses of the services Orders calls
+            - name: CATALOG_URL      # prices and names of the products (REST)
+              value: http://catalog:8082
+            - name: INVENTORY_URL    # stock reservation, REST fallback
+              value: http://inventory:8083
+            - name: INVENTORY_GRPC_ADDR   # stock reservation (gRPC, Lab 3)
+              value: inventory:50051
+            - name: GRPC_DNS_RESOLVER   # gRPC's own resolver (c-ares) needs ~3 s to resolve "inventory"
+              value: native             # in the cluster, more than our 2 s gRPC deadline; the system one is instant
+            - name: KAFKA_BOOTSTRAP_SERVERS   # OrderCreated / OrderStatusChanged events (Lab 4)
+              value: kafka:9092
+            - name: KAFKA_TOPIC
+              value: ecommerce-events
+            - name: ORDERS_DB_PATH   # database on the volume shared by the 3 Pods (see below)
+              value: /data/orders.db
+          resources:                 # Q2g: measured with docker stats (see answers)
+            requests:
+              cpu: 100m              # idle ~0.2 %, a few % under load
+              memory: 96Mi           # measured 46 MiB idle and under load
+            limits:
+              cpu: 500m              # half a core: one busy Pod cannot starve its neighbours
+              memory: 256Mi          # ~5x the measured value: room for the gRPC and Kafka buffers
+          readinessProbe:            # a Pod only receives traffic once it answers
+            httpGet:
+              path: /health
+              port: 8084
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:             # a Pod that stops answering is restarted
+            httpGet:
+              path: /health
+              port: 8084
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: orders-data
+              mountPath: /data
+      volumes:
+        # One SQLite file for the 3 Pods: an order created by one Pod can be read
+        # by the others (with one database per Pod, GET /api/orders/{id} would
+        # return 404 two times out of three). See pvc.yaml.
+        - name: orders-data
+          persistentVolumeClaim:
+            claimName: orders-data

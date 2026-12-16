@@ -1,0 +1,15 @@
+# Lab 7 - Q3: Service of the Orders microservice (Douae)
+# Stable name and IP in front of the 3 Orders Pods, whatever their own IPs.
+apiVersion: v1                       # Q3a: Services are in the core API group
+kind: Service
+metadata:
+  name: orders                       # Q3b: the gateway, payments and shipping reach it at http://orders:8084
+  labels:
+    app: orders
+spec:
+  type: ClusterIP                    # Q3e: reachable only from inside the cluster
+  selector:                          # Q3c: sends traffic to the Pods labelled app=orders
+    app: orders
+  ports:
+    - port: 8084                     # Q3d: port of the Service
+      targetPort: 8084               # Q3d: port the container listens on

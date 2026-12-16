@@ -1,0 +1,14 @@
+# Lab 7: storage shared by the 3 Orders Pods (Douae)
+# Docker Desktop runs a single-node cluster, so a ReadWriteOnce volume can be
+# mounted by the 3 Pods at once (they all run on that node), and SQLite's file
+# locks keep the writes consistent. On a real multi-server cluster, Orders would
+# need a database server (PostgreSQL) instead of a SQLite file.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: orders-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi

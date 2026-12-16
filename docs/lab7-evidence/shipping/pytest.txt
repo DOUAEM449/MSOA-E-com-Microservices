@@ -1,0 +1,11 @@
+tests/test_events.py::test_publish_event_builds_correct_envelope PASSED  [ 10%]
+tests/test_events.py::test_kafka_failure_does_not_raise_exception PASSED [ 20%]
+tests/test_events.py::test_close_producer_flushes_messages PASSED        [ 30%]
+tests/test_http_kafka_failure.py::test_create_shipment_succeeds_when_kafka_is_down PASSED [ 40%]
+tests/test_shipping.py::ShippingTests::test_concurrent_posts_and_retry_return_the_same_shipment PASSED [ 50%]
+tests/test_shipping.py::ShippingTests::test_duplicate_is_acknowledged_even_if_orders_is_unavailable PASSED [ 60%]
+tests/test_shipping.py::ShippingTests::test_http_health_during_consumer_lifespan PASSED [ 70%]
+tests/test_shipping.py::ShippingTests::test_invalid_delivery_is_rejected_without_requeue PASSED [ 80%]
+tests/test_shipping.py::ShippingTests::test_orders_failure_leaves_delivery_unacked PASSED [ 90%]
+tests/test_shipping.py::ShippingTests::test_sqlite_failure_leaves_delivery_unacked PASSED [100%]
+============== 10 passed, 1 warning, 6 subtests passed in 1.52s ===============

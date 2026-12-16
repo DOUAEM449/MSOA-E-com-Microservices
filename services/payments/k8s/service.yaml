@@ -1,0 +1,15 @@
+# Lab 7 - Q3: Service of the Payments microservice (Taha)
+# Stable name and IP in front of the 3 Payments Pods, whatever their own IPs.
+apiVersion: v1                       # Q3a: Services are in the core API group
+kind: Service
+metadata:
+  name: payments                     # Q3b: the gateway reaches it at http://payments:8085
+  labels:
+    app: payments
+spec:
+  type: ClusterIP                    # Q3e: reachable only from inside the cluster
+  selector:                          # Q3c: sends traffic to the Pods labelled app=payments
+    app: payments
+  ports:
+    - port: 8085                     # Q3d: port of the Service
+      targetPort: 8085               # Q3d: port the container listens on

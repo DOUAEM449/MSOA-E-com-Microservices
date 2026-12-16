@@ -1,0 +1,33 @@
+# Q6: NGINX in front of the 3 Payments Pods (NodePort 30085)
+$ kubectl get deployments,pods,services -l app=payments-nginx -o wide
+NAME                             READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES              SELECTOR
+deployment.apps/payments-nginx   1/1     1            1           14s   nginx        nginx:1.27-alpine   app=payments-nginx
+
+NAME                               READY   STATUS    RESTARTS   AGE   IP           NODE        NOMINATED NODE   READINESS GATES
+pod/payments-nginx-8777ffc-cdvt5   1/1     Running   0          14s   10.42.0.20   lab7-node   <none>           <none>
+
+NAME                     TYPE       CLUSTER-IP     EXTERNAL-IP   PORT(S)        AGE   SELECTOR
+service/payments-nginx   NodePort   10.43.30.228   <none>        80:30085/TCP   14s   app=payments-nginx
+
+$ kubectl get pods -l app=payments -o custom-columns=NAME:.metadata.name,IP:.status.podIP
+NAME                                IP
+payments-service-5688b47c4b-8bmwv   10.42.0.16
+payments-service-5688b47c4b-9z956   10.42.0.12
+payments-service-5688b47c4b-bwn9w   10.42.0.14
+        server 10.42.0.16:8085 weight=6;   # payments-service-5688b47c4b-8bmwv  ~ server E (24 cores)
+        server 10.42.0.12:8085 weight=4;   # payments-service-5688b47c4b-9z956  ~ server D (16 cores)
+        server 10.42.0.14:8085 weight=3;   # payments-service-5688b47c4b-bwn9w  ~ server C (12 cores)
+
+# Q6d: 130 requests, counted by the X-Upstream header; expected with weights 6/4/3: 60 / 40 / 30
+$ for i in $(seq 1 130); do curl -s -o /dev/null -w "%header{x-upstream} HTTP=%{http_code}\n" http://127.0.0.1:30085/api/payments; done | sort | uniq -c
+     40 10.42.0.12:8085 HTTP=200
+     30 10.42.0.14:8085 HTTP=200
+     60 10.42.0.16:8085 HTTP=200
+
+# a payment through NGINX
+$ curl -X POST http://127.0.0.1:30085/api/payments -d {"orderId":"8ca12cfe-76bd-4d21-9eb3-fddb500ec717","method":"CARD"}
+{"id":"payment-434e626a","orderId":"8ca12cfe-76bd-4d21-9eb3-fddb500ec717","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-16T17:56:12Z"}
+-> HTTP 201 by 10.42.0.12:8085
+$ curl -X POST http://127.0.0.1:30085/api/payments -d {"orderId":"8ca12cfe-76bd-4d21-9eb3-fddb500ec717","method":"CARD"}
+{"message":"Order 8ca12cfe-76bd-4d21-9eb3-fddb500ec717 is not pending payment (current: PAID)"}
+-> HTTP 409 by 10.42.0.14:8085

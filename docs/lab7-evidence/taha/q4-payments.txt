@@ -1,0 +1,84 @@
+# Q4b/Q4c - local cluster: k3s v1.34.1 in Docker, 1 node (16/12/2026)
+$ kubectl get deployments,pods,services -l app=payments -o wide
+NAME                               READY   UP-TO-DATE   AVAILABLE   AGE   CONTAINERS   IMAGES                             SELECTOR
+deployment.apps/payments-service   3/3     3            3           74s   payments     tahakachmar/payments-service:1.0   app=payments
+
+NAME                                    READY   STATUS    RESTARTS   AGE   IP           NODE        NOMINATED NODE   READINESS GATES
+pod/payments-service-5688b47c4b-8bmwv   1/1     Running   0          74s   10.42.0.16   lab7-node   <none>           <none>
+pod/payments-service-5688b47c4b-9z956   1/1     Running   0          74s   10.42.0.12   lab7-node   <none>           <none>
+pod/payments-service-5688b47c4b-bwn9w   1/1     Running   0          74s   10.42.0.14   lab7-node   <none>           <none>
+
+NAME               TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)    AGE   SELECTOR
+service/payments   ClusterIP   10.43.9.107   <none>        8085/TCP   74s   app=payments
+
+# Q4c: desired vs actual replicas
+desired=3 ready=3 available=3
+
+# Q4d: $ kubectl port-forward svc/payments 18085:8085
+$ curl http://127.0.0.1:18085/
+{"service":"Payments Service","status":"UP","port":8085}
+-> HTTP 200
+$ curl http://127.0.0.1:18085/health
+{"status":"UP"}
+-> HTTP 200
+$ curl http://127.0.0.1:18085/api/payments
+[]
+-> HTTP 200
+$ curl http://127.0.0.1:18085/api/payments/order/none
+{"message":"No payment found for order none"}
+-> HTTP 404
+$ curl -X POST http://127.0.0.1:18085/api/payments -H Content-Type: application/json -d {}
+{"message":"orderId: Field required"}
+-> HTTP 400
+$ curl -X POST http://127.0.0.1:18085/api/payments -H Content-Type: application/json -d {"orderId":"ghost","method":"CARD"}
+{"message":"Order ghost not found"}
+-> HTTP 404
+
+# a real order, created by Orders (Catalog + Inventory in the cluster)
+{"id":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","userId":"user-1","customer":{"name":"Test K8s","address":"1 rue","city":"Casa"},"items":[{"productId":2,"name":"Wireless Mouse","price":199.0,"quantity":1}],"total":199.0,"status":"PENDING_PAYMENT","createdAt":"2026-12-16T17:52:30.765Z"}
+$ curl -X POST http://127.0.0.1:18085/api/payments -H Content-Type: application/json -d {"orderId":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","method":"CARD"}
+{"id":"payment-5496ecc5","orderId":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-16T17:52:31Z"}
+-> HTTP 201
+# the same payment again
+$ curl -X POST http://127.0.0.1:18085/api/payments -H Content-Type: application/json -d {"orderId":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","method":"CARD"}
+{"message":"Order a0d886ac-93ed-46c9-9b2d-44f66b9c21cd is not pending payment (current: PAID)"}
+-> HTTP 409
+$ curl http://127.0.0.1:18085/api/payments/order/a0d886ac-93ed-46c9-9b2d-44f66b9c21cd
+{"id":"payment-5496ecc5","orderId":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-16T17:52:31Z"}
+-> HTTP 200
+# the order, seen by Orders
+$ curl http://127.0.0.1:18084/api/orders/a0d886ac-93ed-46c9-9b2d-44f66b9c21cd
+{"id":"a0d886ac-93ed-46c9-9b2d-44f66b9c21cd","userId":"user-1","customer":{"name":"Test K8s","address":"1 rue","city":"Casa"},"items":[{"productId":2,"name":"Wireless Mouse","price":199.0,"quantity":1}],"total":199.0,"status":"PAID","createdAt":"2026-12-16T17:52:30.765Z"}
+-> HTTP 200
+
+# PaymentCompleted in the Kafka topic ecommerce-events
+{"eventId": "cc35c18a-2069-4f83-9d54-9afc9e3f70a7", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-16T17:52:31.458Z", "orderId": "a0d886ac-93ed-46c9-9b2d-44f66b9c21cd", "data": {"paymentId": "payment-5496ecc5", "amount": 199.0, "method": "CARD"}}
+
+# RabbitMQ, first payment: the broker was still starting (150 s with its 500m CPU limit).
+# The payment succeeded anyway (201 above); Payments logged the lost message:
+2026-12-16 17:52:31,603 WARNING payments_service ShipmentRequested for order a0d886ac-93ed-46c9-9b2d-44f66b9c21cd was NOT published (RabbitMQ unavailable). Payment payment-5496ecc5 is still valid.
+
+# RabbitMQ, once its Pod is Ready: a new order is paid
+NAME                        READY   STATUS    RESTARTS   AGE
+rabbitmq-75d4469b59-f6bkq   1/1     Running   0          3m44s
+$ curl -X POST http://payments:8085/api/payments -d {"orderId":"9f658dde-e581-4c1f-ab58-476803b2848f","method":"CARD"}
+{"id":"payment-ecd196c7","orderId":"9f658dde-e581-4c1f-ab58-476803b2848f","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-16T17:54:55Z"}
+-> HTTP 201
+2026-12-16 17:54:55,297 INFO messaging Published ShipmentRequested b703a750-5b94-4ac7-a6e6-a972c503ccf5 for order 9f658dde-e581-4c1f-ab58-476803b2848f
+$ kubectl exec deploy/rabbitmq -- rabbitmqctl -q list_queues name messages durable   (Shipping is not deployed here, so the message waits)
+name	messages	durable
+shipping_requests	1	true
+
+# 30 x GET /api/payments/order/a0d886ac-93ed-46c9-9b2d-44f66b9c21cd from a Pod of the cluster, through the Service payments:8085
+200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 
+# requests received by each Pod (kubectl logs): the 3 Pods read the same database
+pod/payments-service-5688b47c4b-8bmwv: 6 x 200
+pod/payments-service-5688b47c4b-9z956: 10 x 200
+pod/payments-service-5688b47c4b-bwn9w: 14 x 200
+
+# one new order paid on the 3 Pods at the same time (6 parallel POST, straight to the Pod IPs), 5 rounds
+round 1:  1 201 5 409  | order PAID | payments for it: 1
+round 2:  1 201 5 409  | order PAID | payments for it: 1
+round 3:  1 201 5 409  | order PAID | payments for it: 1
+round 4:  1 201 5 409  | order PAID | payments for it: 1
+round 5:  1 201 5 409  | order PAID | payments for it: 1

@@ -1,0 +1,63 @@
+# Lab 7 - Q2: Deployment of the Payments microservice (Taha)
+# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
+kind: Deployment
+metadata:
+  name: payments-service             # Q2b: unique Deployment name
+  labels:
+    app: payments
+spec:
+  replicas: 3                        # Q2c: desired state = 3 Pods
+  selector:                          # Q2d: the Deployment manages the Pods with app=payments
+    matchLabels:
+      app: payments
+  template:
+    metadata:
+      labels:
+        app: payments                # Q2d: must match the selector above
+    spec:
+      containers:
+        - name: payments             # Q2e
+          image: tahakachmar/payments-service:1.0   # Q2e: image pushed to Docker Hub in Lab 6
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8085    # Q2e: uvicorn listens on 8085 (Dockerfile CMD)
+          env:                       # Q2f: addresses of what Payments calls
+            - name: ORDERS_URL       # reads the order, then marks it PAID (REST)
+              value: http://orders:8084
+            - name: RABBITMQ_URL     # ShipmentRequested message for Shipping (Lab 4)
+              value: amqp://guest:guest@rabbitmq:5672/%2F
+            - name: KAFKA_BOOTSTRAP_SERVERS   # PaymentCompleted event for Analytics (Lab 4)
+              value: kafka:9092
+            - name: KAFKA_TOPIC
+              value: ecommerce-events
+          resources:                 # Q2g: measured with docker stats (see answers)
+            requests:
+              cpu: 100m              # 0.3 % idle; enough for about 11 requests/s per Pod
+              memory: 96Mi           # measured 42 MiB idle and under load, about x2
+            limits:
+              cpu: 500m              # one core was saturated at 113 requests/s: cap each Pod at half a core
+              memory: 256Mi          # ~6x the measured value: room for the Kafka and RabbitMQ buffers
+          readinessProbe:            # a Pod only receives traffic once it answers
+            httpGet:
+              path: /health
+              port: 8085
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:             # a Pod that stops answering is restarted
+            httpGet:
+              path: /health
+              port: 8085
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          volumeMounts:
+            - name: payments-data
+              mountPath: /app/db     # database.py writes payments.db here (no variable to move it)
+      volumes:
+        # One SQLite file for the 3 Pods: the UNIQUE(order_id) constraint then
+        # holds for the whole Deployment, and any Pod can read any payment.
+        # See pvc.yaml.
+        - name: payments-data
+          persistentVolumeClaim:
+            claimName: payments-data

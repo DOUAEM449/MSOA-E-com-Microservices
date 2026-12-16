@@ -20,10 +20,10 @@ spec:
           ports:
             - containerPort: 80
           volumeMounts:
-            - name: nginx-config
+            - name: catalog-nginx-conf
               mountPath: /etc/nginx/nginx.conf
               subPath: nginx.conf
       volumes:
-        - name: nginx-config
+        - name: catalog-nginx-conf
           configMap:
-            name: nginx-config
+            name: catalog-nginx-conf

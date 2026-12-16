@@ -1,0 +1,10 @@
+Offline fixtures only - no cluster
+E fixture-1 192.0.2.1
+D fixture-2 192.0.2.2
+C fixture-3 192.0.2.3
+PASS weighted rendering and rejection of terminating Pod
+PASS Kubernetes v1.32.0 strict schema Deployment shipping-service
+PASS Kubernetes v1.32.0 strict schema Deployment shipping-nginx
+PASS Kubernetes v1.32.0 strict schema Service shipping-nginx
+PASS Kubernetes v1.32.0 strict schema Service shipping
+PASS Kubernetes v1.32.0 strict schema ConfigMap shipping-nginx-conf

@@ -34,9 +34,9 @@ Compte démo (mode mock) : `demo@msoa.shop` / `demo123`
 
 | Service | Membre | Stack | Base de données |
 |---|---|---|---|
-| Auth | Youssef | Python (FastAPI) | SQLite (`services/auth/db/auth.db`) |
-| Catalog | Salma | Python (FastAPI) | SQLite (`services/catalog/db/catalog.db`) |
-| Inventory | Amal | Python (FastAPI) | SQLite (`services/inventory/db/inventory.db`) |
-| Orders + Intégration | Douae (leader) | Python (FastAPI, client `httpx`) | SQLite (`services/orders/db/`) |
-| Payments | Taha | Python (FastAPI, client `httpx`) | SQLite (`services/payments/db/`) |
-| Shipping | Imane | Python (FastAPI, client `httpx`) | SQLite (`services/shipping/db/`) |
+| Auth | Youssef elalem| Python (FastAPI) | SQLite (`services/auth/db/auth.db`) |
+| Catalog | Salma elouarrate| Python (FastAPI) | SQLite (`services/catalog/db/catalog.db`) |
+| Inventory | Amal el guerdani| Python (FastAPI) | SQLite (`services/inventory/db/inventory.db`) |
+| Orders + Intégration | Douae Moussaoui(leader) | Python (FastAPI, client `httpx`) | SQLite (`services/orders/db/`) |
+| Payments | Taha kachmar| Python (FastAPI, client `httpx`) | SQLite (`services/payments/db/`) |
+| Shipping | Imane ibnchakroune| Python (FastAPI, client `httpx`) | SQLite (`services/shipping/db/`) |

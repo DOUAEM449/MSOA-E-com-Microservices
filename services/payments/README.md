@@ -7,6 +7,18 @@
 | **Stack**    | Python 3 · FastAPI · SQLite    |
 | **Database** | `db/payments.db`               |
 
+## Folder contents
+
+| Path | Content |
+|---|---|
+| `*.py`, `requirements.txt`, `Dockerfile` | Service code and image |
+| `db/` | SQLite schema, seed and starter database |
+| `k8s/` | Kubernetes and NGINX files (Lab 7) |
+| `tests/`, `postman/` | Automated tests and Postman collection |
+| [`docs/lab6-payments-answers.md`](docs/lab6-payments-answers.md) | Lab 6 answers (Docker) |
+| [`docs/lab7-payments-answers.md`](docs/lab7-payments-answers.md) | Lab 7 answers (Kubernetes) |
+| [`docs/evidence/`](docs/evidence/) | Test outputs for Labs 6 and 7 |
+
 ## Endpoints
 
 | Method | Path                            | Description                                 |

@@ -1,18 +1,20 @@
 
-from pathlib import Path
-import sqlite3
+import os
+import psycopg
+from psycopg.rows import dict_row
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 
-# Chemin vers la base de donnees SQLite
-BASE_DIR = Path(__file__).resolve().parent
-DATABASE_PATH = BASE_DIR / "db" / "catalog.db"
+# PostgreSQL configuration
+POSTGRES_DSN = os.getenv(
+    "DATABASE_URL",
+    "host=localhost port=5433 dbname=catalog_db user=catalog_user password=CatalogLab8_2026"
+)
 
-
-# Application FastAPI
+# FastAPI application
 app = FastAPI(
     title="Catalog Microservice",
     description="REST API for e-commerce products",
@@ -20,10 +22,10 @@ app = FastAPI(
 )
 
 
-# Configuration CORS pour React / Vite
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
-        allow_origins=[
+    allow_origins=[
         "http://localhost:5173",
         "http://localhost:5174",
         "http://localhost:5175",
@@ -37,7 +39,7 @@ app.add_middleware(
 )
 
 
-# Structure d'un produit
+# Product models
 class Product(BaseModel):
     id: int
     name: str
@@ -61,20 +63,12 @@ class ProductV2(BaseModel):
     description: str
 
 
-# Connexion SQLite
+# PostgreSQL connection
 def get_connection():
-    connection = sqlite3.connect(DATABASE_PATH)
-    connection.row_factory = sqlite3.Row
-    columns = {
-        row["name"]
-        for row in connection.execute("PRAGMA table_info(products)")
-    }
-    if "currency" not in columns:
-        connection.execute(
-            "ALTER TABLE products ADD COLUMN currency TEXT NOT NULL DEFAULT 'MAD'"
-        )
-        connection.commit()
-    return connection
+    return psycopg.connect(
+        POSTGRES_DSN,
+        row_factory=dict_row
+    )
 
 
 # GET /products
@@ -83,14 +77,15 @@ def get_products():
     connection = get_connection()
 
     try:
-        cursor = connection.cursor()
-        cursor.execute(
-            "SELECT id, name, category, price, image, description "
-            "FROM products ORDER BY id"
-        )
-
-        products = cursor.fetchall()
-        return [dict(product) for product in products]
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, name, category, price, image, description
+                FROM products
+                ORDER BY id
+                """
+            )
+            return cursor.fetchall()
 
     finally:
         connection.close()
@@ -102,36 +97,46 @@ def get_product_by_id(product_id: int):
     connection = get_connection()
 
     try:
-        cursor = connection.cursor()
-        cursor.execute(
-            "SELECT id, name, category, price, image, description "
-            "FROM products WHERE id = ?",
-            (product_id,)
-        )
-        product = cursor.fetchone()
-
-        if product is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Product not found"
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, name, category, price, image, description
+                FROM products
+                WHERE id = %s
+                """,
+                (product_id,)
             )
 
-        return dict(product)
+            product = cursor.fetchone()
+
+            if product is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Product not found"
+                )
+
+            return product
 
     finally:
         connection.close()
 
 
+# Convert product to API v2 format
 def to_v2(product: dict) -> dict:
     result = dict(product)
+
     amount = result.pop("price")
     currency = result.pop("currency", "MAD")
-    result["price"] = {"amount": amount, "currency": currency}
+
+    result["price"] = {
+        "amount": amount,
+        "currency": currency
+    }
+
     return result
 
 
-# Legacy API contract. Existing frontend and Orders consumers keep receiving
-# a numeric price, so this endpoint can be deployed without a coordinated cutover.
+# Legacy API v1
 @app.get("/api/v1/products", response_model=list[Product])
 def get_products_v1():
     return get_products()
@@ -142,16 +147,24 @@ def get_product_v1(product_id: int):
     return get_product_by_id(product_id)
 
 
-# Currency-aware API contract.
+# Currency-aware API v2
 @app.get("/api/v2/products", response_model=list[ProductV2])
 def get_products_v2():
     connection = get_connection()
+
     try:
-        rows = connection.execute(
-            "SELECT id, name, category, price, currency, image, description "
-            "FROM products ORDER BY id"
-        ).fetchall()
-        return [to_v2(dict(row)) for row in rows]
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, name, category, price, currency, image, description
+                FROM products
+                ORDER BY id
+                """
+            )
+
+            rows = cursor.fetchall()
+            return [to_v2(row) for row in rows]
+
     finally:
         connection.close()
 
@@ -159,17 +172,27 @@ def get_products_v2():
 @app.get("/api/v2/products/{product_id}", response_model=ProductV2)
 def get_product_v2(product_id: int):
     connection = get_connection()
+
     try:
-        row = connection.execute(
-            "SELECT id, name, category, price, currency, image, description "
-            "FROM products WHERE id = ?",
-            (product_id,),
-        ).fetchone()
-        if row is None:
-            raise HTTPException(
-                status_code=404,
-                detail="Product not found",
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT id, name, category, price, currency, image, description
+                FROM products
+                WHERE id = %s
+                """,
+                (product_id,)
             )
-        return to_v2(dict(row))
+
+            product = cursor.fetchone()
+
+            if product is None:
+                raise HTTPException(
+                    status_code=404,
+                    detail="Product not found"
+                )
+
+            return to_v2(product)
+
     finally:
         connection.close()

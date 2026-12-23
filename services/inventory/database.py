@@ -48,6 +48,7 @@ def initialize_database():
 
     with get_connection() as conn:
         with conn.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(8083)")
             cursor.execute(schema_sql)
 
             cursor.execute("SELECT COUNT(*) AS total FROM stock")

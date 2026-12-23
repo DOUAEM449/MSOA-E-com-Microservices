@@ -92,10 +92,10 @@ def check_availability(
     )
 
 
-def reserve_stock(items) -> inventory_pb2.StockResponse:
+def reserve_stock(items, order_id: str = "") -> inventory_pb2.StockResponse:
     try:
-        stock_logic.reserve(_quantities(items))
-    except stock_logic.InsufficientStock as error:
+        stock_logic.reserve(_quantities(items), order_id)
+    except (stock_logic.InsufficientStock, stock_logic.ReservationReleased) as error:
         raise _RpcError(
             grpc.StatusCode.FAILED_PRECONDITION,
             error.message,
@@ -104,9 +104,9 @@ def reserve_stock(items) -> inventory_pb2.StockResponse:
     return inventory_pb2.StockResponse(success=True)
 
 
-def release_stock(items) -> inventory_pb2.StockResponse:
+def release_stock(items, order_id: str = "") -> inventory_pb2.StockResponse:
     try:
-        stock_logic.release(_quantities(items))
+        stock_logic.release(_quantities(items), order_id)
     except stock_logic.ProductNotFound as error:
         raise _RpcError(
             grpc.StatusCode.NOT_FOUND,
@@ -164,6 +164,7 @@ class InventoryServicer(
             context,
             reserve_stock,
             request.items,
+            request.orderId,
         )
 
     def ReleaseStock(self, request, context):
@@ -171,6 +172,7 @@ class InventoryServicer(
             context,
             release_stock,
             request.items,
+            request.orderId,
         )
 
 

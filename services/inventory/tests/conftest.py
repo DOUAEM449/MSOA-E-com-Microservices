@@ -45,7 +45,7 @@ def postgres_test_db(monkeypatch):
 
     # Reset stock only in the test database.
     with database.get_connection() as conn:
-        conn.execute("TRUNCATE TABLE stock")
+        conn.execute("TRUNCATE TABLE stock CASCADE")
 
         for product_id, quantity in [
             (1, 12),

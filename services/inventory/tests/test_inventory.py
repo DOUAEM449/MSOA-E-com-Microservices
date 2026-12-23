@@ -122,3 +122,34 @@ def test_release_stock(client):
 
     stock = client.get("/api/inventory/1")
     assert stock.json()["stock"] == 12
+
+def test_saga_reserve_and_release_are_idempotent(postgres_test_db):
+    import stock_logic
+
+    stock_logic.reserve({1: 2}, "order-a")
+    stock_logic.reserve({1: 2}, "order-a")
+    assert stock_logic.get_stock(1) == 10
+
+    stock_logic.release({1: 2}, "order-a")
+    stock_logic.release({1: 2}, "order-a")
+    assert stock_logic.get_stock(1) == 12
+
+
+def test_saga_release_before_reserve_blocks_late_reserve(postgres_test_db):
+    import pytest
+    import stock_logic
+
+    stock_logic.release({1: 2}, "order-b")
+    with pytest.raises(stock_logic.ReservationReleased):
+        stock_logic.reserve({1: 2}, "order-b")
+    assert stock_logic.get_stock(1) == 12
+
+
+def test_saga_failed_reserve_leaves_no_reservation(postgres_test_db):
+    import pytest
+    import stock_logic
+
+    with pytest.raises(stock_logic.InsufficientStock):
+        stock_logic.reserve({1: 999}, "order-c")
+    stock_logic.reserve({1: 1}, "order-c")
+    assert stock_logic.get_stock(1) == 11

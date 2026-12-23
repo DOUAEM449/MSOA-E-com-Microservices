@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: inventory
-          image: amalguerdani/inventory-service:lab6
+          image: amalguerdani/inventory-service:lab8
           imagePullPolicy: Always
           ports:
             - name: http
@@ -26,8 +26,11 @@ spec:
               containerPort: 50051
               protocol: TCP
           env:
-            - name: INVENTORY_DB_PATH
-              value: /data/inventory.db
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: inventory-db
+                  key: url
           resources:
             requests:
               cpu: "100m"
@@ -35,9 +38,3 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
-          volumeMounts:
-            - name: inventory-data
-              mountPath: /data
-      volumes:
-        - name: inventory-data
-          emptyDir: {}

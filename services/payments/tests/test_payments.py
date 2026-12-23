@@ -26,7 +26,7 @@ ORDER_PAID = {**ORDER_PENDING, "status": "PAID"}
 
 
 def make_client(
-    tmp_path: Path,
+    db_url: str,
     order: Optional[dict] = None,
     patch_status: int = 200,
     orders_down: bool = False,
@@ -62,10 +62,11 @@ def make_client(
         return httpx.Response(404, json={"message": "Unexpected request"})
 
     app = create_app(
-        database_path=tmp_path / "payments.db",
+        database_url=db_url,
         orders_url="http://orders.test",
         http_transport=httpx.MockTransport(upstream),
         shipment_publisher=publisher if publisher is not None else FakePublisher(),
+        publish_events=False,
     )
     return TestClient(app)
 
@@ -92,22 +93,22 @@ class FakePublisher:
 # ── Tests ────────────────────────────────────────────────────────
 
 
-def test_health(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_health(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.get("/health")
     assert resp.status_code == 200
     assert resp.json()["status"] == "UP"
 
 
-def test_list_payments_empty(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_list_payments_empty(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.get("/api/payments")
     assert resp.status_code == 200
     assert resp.json() == []
 
 
-def test_create_payment_success(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_create_payment_success(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -122,8 +123,8 @@ def test_create_payment_success(tmp_path: Path) -> None:
     assert "createdAt" in payment
 
 
-def test_create_and_list_payments(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_create_and_list_payments(db_url: str) -> None:
+    with make_client(db_url) as client:
         created = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -137,8 +138,8 @@ def test_create_and_list_payments(tmp_path: Path) -> None:
         assert payments[0]["orderId"] == "order-001"
 
 
-def test_get_payment_by_order(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_get_payment_by_order(db_url: str) -> None:
+    with make_client(db_url) as client:
         client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -148,15 +149,15 @@ def test_get_payment_by_order(tmp_path: Path) -> None:
     assert resp.json()["orderId"] == "order-001"
 
 
-def test_get_payment_by_order_not_found(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_get_payment_by_order_not_found(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.get("/api/payments/order/order-999")
     assert resp.status_code == 404
     assert resp.json() == {"message": "No payment found for order order-999"}
 
 
-def test_duplicate_payment_returns_409(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_duplicate_payment_returns_409(db_url: str) -> None:
+    with make_client(db_url) as client:
         first = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -171,8 +172,8 @@ def test_duplicate_payment_returns_409(tmp_path: Path) -> None:
     assert "already exists" in second.json()["message"]
 
 
-def test_order_not_found_returns_404(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_order_not_found_returns_404(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-999", "method": "CARD"},
@@ -181,8 +182,8 @@ def test_order_not_found_returns_404(tmp_path: Path) -> None:
     assert "not found" in resp.json()["message"]
 
 
-def test_order_not_pending_payment_returns_409(tmp_path: Path) -> None:
-    with make_client(tmp_path, order=ORDER_PAID) as client:
+def test_order_not_pending_payment_returns_409(db_url: str) -> None:
+    with make_client(db_url, order=ORDER_PAID) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -191,8 +192,8 @@ def test_order_not_pending_payment_returns_409(tmp_path: Path) -> None:
     assert "not pending payment" in resp.json()["message"]
 
 
-def test_missing_orderId_returns_400(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_missing_orderId_returns_400(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.post(
             "/api/payments",
             json={"method": "CARD"},
@@ -201,8 +202,8 @@ def test_missing_orderId_returns_400(tmp_path: Path) -> None:
     assert "message" in resp.json()
 
 
-def test_missing_method_returns_400(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_missing_method_returns_400(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-001"},
@@ -211,8 +212,8 @@ def test_missing_method_returns_400(tmp_path: Path) -> None:
     assert "message" in resp.json()
 
 
-def test_orders_service_unavailable_returns_503(tmp_path: Path) -> None:
-    with make_client(tmp_path, orders_down=True) as client:
+def test_orders_service_unavailable_returns_503(db_url: str) -> None:
+    with make_client(db_url, orders_down=True) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -221,9 +222,9 @@ def test_orders_service_unavailable_returns_503(tmp_path: Path) -> None:
     assert "unavailable" in resp.json()["message"]
 
 
-def test_patch_failure_rolls_back_payment(tmp_path: Path) -> None:
+def test_patch_failure_rolls_back_payment(db_url: str) -> None:
     """When PATCH to PAID fails, the payment must be deleted (compensation)."""
-    with make_client(tmp_path, patch_status=500) as client:
+    with make_client(db_url, patch_status=500) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -236,9 +237,9 @@ def test_patch_failure_rolls_back_payment(tmp_path: Path) -> None:
         assert listed.json() == []
 
 
-def test_patch_409_rolls_back_payment(tmp_path: Path) -> None:
+def test_patch_409_rolls_back_payment(db_url: str) -> None:
     """When PATCH returns 409 (order cancelled), the payment must be deleted."""
-    with make_client(tmp_path, patch_status=409) as client:
+    with make_client(db_url, patch_status=409) as client:
         resp = client.post(
             "/api/payments",
             json={"orderId": "order-001", "method": "CARD"},
@@ -249,15 +250,15 @@ def test_patch_409_rolls_back_payment(tmp_path: Path) -> None:
         assert listed.json() == []
 
 
-def test_validation_errors_use_message_shape(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_validation_errors_use_message_shape(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.post("/api/payments", json={})
     assert resp.status_code == 400
     assert set(resp.json()) == {"message"}
 
 
-def test_cors_preflight(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_cors_preflight(db_url: str) -> None:
+    with make_client(db_url) as client:
         resp = client.options(
             "/api/payments",
             headers={

@@ -1,0 +1,69 @@
+# Lab 8 - Q6, Q7, Q8: PostgreSQL, volume, migration (17/12/2026)
+# The port was 5435 that day. It is 5436 since 23/12/2026: 5435 is used by analytics-db.
+
+## Q6 - container and volume
+msoa-payments-db | postgres:16-alpine | Up 9 minutes (healthy) | 127.0.0.1:5435->5432/tcp
+volume lab8test_payments-pgdata -> /var/lib/postgresql/data
+
+## Q7 - before the migration: empty table
+payments=# SELECT count(*) FROM payments
+ count 
+-------
+     0
+(1 row)
+
+
+## Q7 - migration of the provided SQLite file (run twice)
+SQLite     : /sqlite/payments.db (1 payments read)
+PostgreSQL : 1 copied, 0 already there
+SQLite     : /sqlite/payments.db (1 payments read)
+PostgreSQL : 0 copied, 1 already there
+payments=# SELECT id, order_id, amount, method, status, created_at FROM payments
+        id        |    order_id    | amount | method | status  |       created_at       
+------------------+----------------+--------+--------+---------+------------------------
+ payment-demo-001 | order-demo-001 | 199.00 | CARD   | SUCCESS | 2026-11-01 10:01:00+00
+(1 row)
+
+payments=# \d payments
+                        Table "public.payments"
+   Column   |           Type           | Collation | Nullable | Default 
+------------+--------------------------+-----------+----------+---------
+ id         | text                     |           | not null | 
+ order_id   | text                     |           | not null | 
+ amount     | numeric(12,2)            |           | not null | 
+ method     | text                     |           | not null | 
+ status     | text                     |           | not null | 
+ created_at | timestamp with time zone |           | not null | 
+ updated_at | timestamp with time zone |           | not null | now()
+Indexes:
+    "payments_pkey" PRIMARY KEY, btree (id)
+    "payments_order_id_key" UNIQUE CONSTRAINT, btree (order_id)
+Check constraints:
+    "payments_amount_check" CHECK (amount >= 0::numeric)
+    "payments_status_check" CHECK (status = ANY (ARRAY['SUCCESS'::text, 'FAILED'::text, 'PENDING'::text, 'REFUNDED'::text]))
+
+
+## Q8 - same endpoint, same JSON as with SQLite
+$ GET 8085/api/payments/order/order-demo-001 
+{"id":"payment-demo-001","orderId":"order-demo-001","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-11-01T10:01:00Z"}
+-> HTTP 200 (0.123849s)
+
+## Q6 - the container is destroyed and created again: the volume keeps the data
+msoa-payments-db
+ Container msoa-payments-db  Creating
+ Container msoa-payments-db  Created
+ Container msoa-payments-db  Starting
+ Container msoa-payments-db  Started
+ Container msoa-payments-db  Waiting
+ Container msoa-payments-db  Healthy
+payments=# SELECT id, status FROM payments
+        id        | status  
+------------------+---------
+ payment-demo-001 | SUCCESS
+(1 row)
+
+
+## Payments was not restarted: its pool reconnects by itself
+$ GET 8085/api/payments/order/order-demo-001 
+{"id":"payment-demo-001","orderId":"order-demo-001","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-11-01T10:01:00Z"}
+-> HTTP 200 (0.032160s)

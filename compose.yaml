@@ -135,6 +135,25 @@ services:
     volumes:
       - inventory-data:/app/db
 
+  # Lab 8: Orders no longer uses SQLite. Its data is in this PostgreSQL server,
+  # so every Orders replica reads and writes the same database.
+  orders-db:
+    image: postgres:17
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5434:5432"     # 5432 is often taken on Windows, 5433 is Inventory
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: ${ORDERS_DB_PASSWORD:-orders}
+    volumes:
+      - orders-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "orders", "-d", "orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   orders:
     <<: *service-defaults
     image: ${ORDERS_IMAGE:?set ORDERS_IMAGE in .env}
@@ -145,9 +164,10 @@ services:
       CATALOG_URL: http://catalog:8082
       INVENTORY_URL: http://inventory:8083
       INVENTORY_GRPC_ADDR: inventory:50051
-    volumes:
-      - orders-data:/app/db
+      ORDERS_DATABASE_URL: postgresql://orders:${ORDERS_DB_PASSWORD:-orders}@orders-db:5432/orders
     depends_on:
+      orders-db:
+        condition: service_healthy
       catalog:
         condition: service_started
       inventory:
@@ -191,14 +211,35 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 8: database owned by Analytics only.
+  analytics-db:
+    image: postgres:17
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5435:5432"
+    environment:
+      POSTGRES_DB: analytics
+      POSTGRES_USER: analytics
+      POSTGRES_PASSWORD: ${ANALYTICS_DB_PASSWORD:-analytics}
+    volumes:
+      - analytics-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "analytics", "-d", "analytics"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   analytics:
     <<: *service-defaults
     image: ${ANALYTICS_IMAGE:?set ANALYTICS_IMAGE in .env}
     ports:
       - "8087:8087"
-    volumes:
-      - analytics-data:/app/db
+    environment:
+      <<: *common-env
+      ANALYTICS_DATABASE_URL: postgresql://analytics:${ANALYTICS_DB_PASSWORD:-analytics}@analytics-db:5432/analytics
     depends_on:
+      analytics-db:
+        condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
 
@@ -237,6 +278,7 @@ services:
         payments-service=http://payments:8085
         shipping-service=http://shipping:8086
         events-analytics-service=http://analytics:8087
+        dashboard-service=http://dashboard:8088
     command:
       - python
       - -c
@@ -259,7 +301,7 @@ volumes:
   auth-data:
   catalog-data:
   inventory-data:
-  orders-data:
+  orders-pgdata:
   payments-data:
   shipping-data:
-  analytics-data:
+  analytics-pgdata:

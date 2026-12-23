@@ -11,7 +11,7 @@ from main import create_app
 
 
 def make_client(
-    tmp_path: Path,
+    database_url: str,
     stock_available: bool = True,
     release_succeeds: bool = True,
 ) -> TestClient:
@@ -37,7 +37,7 @@ def make_client(
         return httpx.Response(status_code=404, json={"message": "Unexpected request"})
 
     app = create_app(
-        database_path=tmp_path / "orders.db",
+        database_url=database_url,
         catalog_url="http://catalog.test",
         inventory_url="http://inventory.test",
         http_transport=httpx.MockTransport(upstream),
@@ -59,8 +59,8 @@ def create_payload() -> Dict:
     }
 
 
-def test_create_list_update_and_cancel_order(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_create_list_update_and_cancel_order(database_url: str) -> None:
+    with make_client(database_url) as client:
         created = client.post("/api/orders", json=create_payload())
         assert created.status_code == 201
         order = created.json()
@@ -88,8 +88,8 @@ def test_create_list_update_and_cancel_order(tmp_path: Path) -> None:
         assert cancelled.json()["status"] == "CANCELLED"
 
 
-def test_validation_errors_use_message_shape(tmp_path: Path) -> None:
-    with make_client(tmp_path) as client:
+def test_validation_errors_use_message_shape(database_url: str) -> None:
+    with make_client(database_url) as client:
         response = client.post("/api/orders", json={"userId": "user-1"})
     assert response.status_code == 400
     assert set(response.json()) == {"message"}
@@ -97,9 +97,9 @@ def test_validation_errors_use_message_shape(tmp_path: Path) -> None:
 
 
 def test_missing_product_and_stock_shortage_do_not_persist_order(
-    tmp_path: Path,
+    database_url: str,
 ) -> None:
-    with make_client(tmp_path, stock_available=False) as client:
+    with make_client(database_url, stock_available=False) as client:
         unavailable = client.post("/api/orders", json=create_payload())
         missing_payload = create_payload()
         missing_payload["items"][0]["productId"] = 13
@@ -112,9 +112,9 @@ def test_missing_product_and_stock_shortage_do_not_persist_order(
 
 
 def test_missing_order_and_invalid_transition_are_json_errors(
-    tmp_path: Path,
+    database_url: str,
 ) -> None:
-    with make_client(tmp_path) as client:
+    with make_client(database_url) as client:
         missing = client.get("/api/orders/missing")
         created = client.post("/api/orders", json=create_payload()).json()
         invalid = client.patch(
@@ -127,8 +127,8 @@ def test_missing_order_and_invalid_transition_are_json_errors(
     assert set(invalid.json()) == {"message"}
 
 
-def test_failed_inventory_release_restores_order_status(tmp_path: Path) -> None:
-    with make_client(tmp_path, release_succeeds=False) as client:
+def test_failed_inventory_release_restores_order_status(database_url: str) -> None:
+    with make_client(database_url, release_succeeds=False) as client:
         created = client.post("/api/orders", json=create_payload()).json()
         cancelled = client.post(f"/api/orders/{created['id']}/cancel")
         current = client.get(f"/api/orders/{created['id']}")
@@ -139,9 +139,9 @@ def test_failed_inventory_release_restores_order_status(tmp_path: Path) -> None:
 
 
 def test_cors_preflight_allows_only_configured_methods_and_headers(
-    tmp_path: Path,
+    database_url: str,
 ) -> None:
-    with make_client(tmp_path) as client:
+    with make_client(database_url) as client:
         response = client.options(
             "/api/orders",
             headers={

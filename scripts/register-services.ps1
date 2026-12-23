@@ -12,6 +12,7 @@ $services = [ordered]@{
     "payments-service"         = "http://127.0.0.1:8085"
     "shipping-service"         = "http://127.0.0.1:8086"
     "events-analytics-service" = "http://127.0.0.1:8087"
+    "dashboard-service" = "http://127.0.0.1:8088"
 }
 if ($env:ANALYTICS_SERVICE_URL) {
     $services["analytics-service"] = $env:ANALYTICS_SERVICE_URL

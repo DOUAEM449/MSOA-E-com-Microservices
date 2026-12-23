@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from database import init_db
+from database import close_db, init_db
 from consumer import start_consumer, stop_consumer
 from routes import router
 
@@ -19,6 +19,7 @@ async def lifespan(app: FastAPI):
     yield
 
     stop_consumer()
+    close_db()
     logging.info("Analytics Service stopped")
 
 

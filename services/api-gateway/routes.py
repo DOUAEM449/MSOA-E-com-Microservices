@@ -19,6 +19,7 @@ ROUTES: List[Tuple[str, str]] = [
     ("/api/shipments", "shipping-service"),
     ("/activity", "analytics-service"),            # Problem 3, professor's service
     ("/api/analytics", "events-analytics-service"),  # Lab 4 Kafka analytics
+    ("/api/dashboard", "dashboard-service"),       # Lab 8 CQRS read model
 ]
 
 # Longest prefix first, so a more specific prefix always wins.

@@ -1,5 +1,7 @@
+import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit
 
 import pytest
 
@@ -10,10 +12,23 @@ import database
 
 @pytest.fixture
 def postgres_test_db(monkeypatch):
-    test_url = (
-        "postgresql://inventory_user:inventory_pass"
-        "@localhost:5433/inventory_test_db"
-    )
+    database_url = os.getenv("DATABASE_URL")
+
+    if not database_url:
+        raise RuntimeError("DATABASE_URL environment variable is missing")
+
+    parsed_url = urlsplit(database_url)
+
+    if parsed_url.scheme not in ("postgresql", "postgres"):
+        raise RuntimeError("Invalid PostgreSQL DATABASE_URL")
+
+    test_url = urlunsplit((
+        parsed_url.scheme,
+        parsed_url.netloc,
+        "/inventory_test_db",
+        parsed_url.query,
+        parsed_url.fragment,
+    ))
 
     monkeypatch.setattr(database, "DATABASE_URL", test_url)
 

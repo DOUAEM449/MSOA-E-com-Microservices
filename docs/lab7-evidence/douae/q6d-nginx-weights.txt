@@ -1,0 +1,14 @@
+# Q6d: 130 requests to NGINX, counted by the X-Upstream header
+# expected with weights 6/4/3: 60 / 40 / 30
+$ kubectl port-forward svc/orders-nginx 18080:80
+NAME                              IP
+orders-service-569dcd44c4-jrt5w   10.244.0.16
+orders-service-569dcd44c4-l6p2b   10.244.0.17
+orders-service-569dcd44c4-nppcc   10.244.0.20
+        server 10.244.0.16:8084 weight=6;   # orders-service-569dcd44c4-jrt5w  ~ server E (24 cores)
+        server 10.244.0.17:8084 weight=4;   # orders-service-569dcd44c4-l6p2b  ~ server D (16 cores)
+        server 10.244.0.20:8084 weight=3;   # orders-service-569dcd44c4-nppcc  ~ server C (12 cores)
+$ for i in $(seq 1 130); do curl -s -D - -o /dev/null http://127.0.0.1:18080/health | grep -i x-upstream; done | sort | uniq -c
+     60 10.244.0.16:8084 HTTP=200
+     40 10.244.0.17:8084 HTTP=200
+     30 10.244.0.20:8084 HTTP=200

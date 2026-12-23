@@ -1,0 +1,38 @@
+# Q7a: desired state vs actual state
+desired (spec.replicas)=3  actual (status.readyReplicas)=3
+NAME                              IP            STATUS
+orders-service-569dcd44c4-jrt5w   10.244.0.16   Running
+orders-service-569dcd44c4-l6p2b   10.244.0.17   Running
+orders-service-569dcd44c4-nppcc   10.244.0.20   Running
+
+# Q7b: simulate an instance failure: delete the Pod behind weight=6
+$ kubectl delete pod orders-service-569dcd44c4-jrt5w
+pod "orders-service-569dcd44c4-jrt5w" deleted from default namespace
+
+# Q7c: watch the reconciliation (the ReplicaSet recreates a Pod)
+--- about t+1s
+orders-service-569dcd44c4-jrt5w   10.244.0.16   true
+orders-service-569dcd44c4-l6p2b   10.244.0.17   true
+orders-service-569dcd44c4-mlpxf   10.244.0.22   false
+orders-service-569dcd44c4-nppcc   10.244.0.20   true
+--- about t+4s
+orders-service-569dcd44c4-l6p2b   10.244.0.17   true
+orders-service-569dcd44c4-mlpxf   10.244.0.22   false
+orders-service-569dcd44c4-nppcc   10.244.0.20   true
+--- about t+8s
+orders-service-569dcd44c4-l6p2b   10.244.0.17   true
+orders-service-569dcd44c4-mlpxf   10.244.0.22   false
+orders-service-569dcd44c4-nppcc   10.244.0.20   true
+--- about t+12s
+orders-service-569dcd44c4-l6p2b   10.244.0.17   true
+orders-service-569dcd44c4-mlpxf   10.244.0.22   true
+orders-service-569dcd44c4-nppcc   10.244.0.20   true
+after: desired=3 ready=3
+
+# Q7d: replacement Pod vs deleted Pod
+deleted:     orders-service-569dcd44c4-jrt5w  10.244.0.16
+NAME                              IP            CREATED
+orders-service-569dcd44c4-l6p2b   10.244.0.17   2026-12-14T18:43:39Z
+orders-service-569dcd44c4-mlpxf   10.244.0.22   2026-12-14T19:07:36Z
+orders-service-569dcd44c4-nppcc   10.244.0.20   2026-12-14T19:00:14Z
+16s         Normal   SuccessfulCreate   replicaset/orders-service-569dcd44c4   Created pod: orders-service-569dcd44c4-mlpxf

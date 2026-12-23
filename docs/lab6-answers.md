@@ -4,7 +4,7 @@
 |---|---|---|
 | Part I — Analyse (Q1–Q3) | à répartir | À compléter |
 | Part II — Dockerfile de chaque service (Q4–Q9) | chaque membre, pour son service | Dockerfiles présents ; réponses : voir ci-dessous |
-| Part III — Docker Hub + Compose (Q10–Q13) | Douae (leader) + chaque membre pour `docker push` | Compose prêt et testé ; images à publier |
+| Part III — Docker Hub + Compose (Q10–Q13) | Douae (leader) + chaque membre pour `docker push` | Compose prêt et testé ; images publiées (voir `.env.example`) |
 
 ## Part II — un Dockerfile par service
 
@@ -27,7 +27,7 @@ CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "<port>"]   # Q7b
 | catalog | `services/catalog` | 8082 | À compléter par le responsable |
 | inventory | `services/inventory` | 8083 + 50051 (gRPC) | Amal (`docs/lab6-inventory-answers.md`, PR #31) |
 | orders | `services/orders` | 8084 | À compléter par le responsable |
-| payments | `services/payments` | 8085 | À compléter par le responsable |
+| payments | `services/payments` | 8085 | Taha ([`lab6-payments-answers.md`](lab6-payments-answers.md)) · [`tahakachmar/payments-service:1.0`](https://hub.docker.com/r/tahakachmar/payments-service) |
 | shipping | `services/shipping` | 8086 | Imane ([`lab6-shipping-answers.md`](lab6-shipping-answers.md)) · [`imaneibnchakroune9/shipping-service:1.0`](https://hub.docker.com/r/imaneibnchakroune9/shipping-service) · publication et téléchargement public vérifiés |
 | analytics | `services/analytics` | 8087 | À compléter par le responsable |
 | api-gateway | `services/api-gateway` | 8080 | À compléter par le responsable |

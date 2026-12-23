@@ -1,0 +1,7 @@
+# Q7e: 40 requests to NGINX after the replacement (curl timeout 4 s)
+#   the nginx.conf still lists the IP of the deleted Pod
+     12 10.244.0.17:8084 HTTP=200
+      9 10.244.0.20:8084 HTTP=200
+     19 none HTTP=000
+
+# NGINX error log

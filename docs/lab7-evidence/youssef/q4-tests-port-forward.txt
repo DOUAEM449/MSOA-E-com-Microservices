@@ -1,0 +1,9 @@
+### Q4d - kubectl port-forward service/auth 18081:8081  (10/12/2026)
+GET /                                -> 200 {"service":"Auth Service","status":"UP","port":8081}
+POST /api/auth/register              -> 201 {"id":"bbf9fc9a-e521-4610-8579-9d752e47a0ac","name":"K8s User","email":"k8s@test
+POST /api/auth/register (doublon)    -> 409 {"message":"Email already registered."}
+POST /api/auth/login (demo)          -> 200 {"user":{"id":"user-1","name":"Demo Customer","email":"demo@msoa.shop","role":"C
+POST /api/auth/login (mauvais mdp)   -> 401 {"message":"Invalid email or password."}
+GET /api/auth/me (Bearer)            -> 200 {"id":"user-1","name":"Demo Customer","email":"demo@msoa.shop","role":"CUSTOMER"
+POST /api/auth/logout                -> 200 {"success":true}
+GET /api/auth/me apres logout        -> 401 {"message":"Session expired or invalid token."}

@@ -1,4 +1,5 @@
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 import sqlite3
 
@@ -12,11 +13,40 @@ BASE_DIR = Path(__file__).resolve().parent
 DATABASE_PATH = BASE_DIR / "db" / "catalog.db"
 
 
+def initialize_database():
+    """Build the database from schema.sql + seed.sql when it is missing (fresh container, Lab 6).
+
+    An existing products table is left untouched.
+    """
+    database_dir = DATABASE_PATH.parent
+    database_dir.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(DATABASE_PATH)
+    try:
+        table = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'products'"
+        ).fetchone()
+        if table is None:
+            for name in ("schema.sql", "seed.sql"):
+                connection.executescript(
+                    (BASE_DIR / "db" / name).read_text(encoding="utf-8-sig")
+                )
+            connection.commit()
+    finally:
+        connection.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    initialize_database()
+    yield
+
+
 # Application FastAPI
 app = FastAPI(
     title="Catalog Microservice",
     description="REST API for e-commerce products",
-    version="2.0.0"
+    version="2.0.0",
+    lifespan=lifespan,
 )
 
 

@@ -1,0 +1,9 @@
+Docker Hub publication - 10 December 2026
+$ docker tag payments-service:1.0 tahakachmar/payments-service:1.0
+$ docker push tahakachmar/payments-service:1.0
+1.0: digest: sha256:66e719ff217ba4596d919081e89f23c8c4cd631bd23342e77af91bf7dade08bf size: 856
+
+Checks without Docker Hub credentials:
+Docker Hub repository API: is_private=False
+Docker Hub tag API (1.0): HTTP 200
+Registry manifest 1.0 (anonymous): HTTP 200, same digest as the push

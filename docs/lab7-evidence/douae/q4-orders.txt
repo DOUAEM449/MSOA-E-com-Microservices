@@ -1,0 +1,41 @@
+$ kubectl get deployments,pods,services -l app=orders -o wide
+NAME                             READY   UP-TO-DATE   AVAILABLE   AGE     CONTAINERS   IMAGES                               SELECTOR
+deployment.apps/orders-service   3/3     3            3           5m32s   orders       douaemoussaoui1/orders-service:1.0   app=orders
+
+NAME                                  READY   STATUS    RESTARTS   AGE     IP            NODE                    NOMINATED NODE   READINESS 
+pod/orders-service-569dcd44c4-dvpff   1/1     Running   0          2m57s   10.244.0.15   desktop-control-plane   <none>           <none>
+pod/orders-service-569dcd44c4-jrt5w   1/1     Running   0          2m50s   10.244.0.16   desktop-control-plane   <none>           <none>
+pod/orders-service-569dcd44c4-l6p2b   1/1     Running   0          2m44s   10.244.0.17   desktop-control-plane   <none>           <none>
+
+NAME             TYPE        CLUSTER-IP    EXTERNAL-IP   PORT(S)    AGE     SELECTOR
+service/orders   ClusterIP   10.96.85.98   <none>        8084/TCP   5m32s   app=orders
+
+# Q4c: desired vs actual replicas
+desired=3 ready=3 available=3
+
+$ kubectl port-forward svc/orders 18084:8084
+$ curl http://127.0.0.1:18084/health
+{"status":"UP"}
+$ curl http://127.0.0.1:18084/api/inventory/1 is not ours; stock before (inventory):
+{"productId":1,"stock":12}
+$ curl -X POST http://127.0.0.1:18084/api/orders
+{"id":"6454b247-8655-4741-8b56-5605a7581493","userId":"user-1","customer":{"name":"Test K8s","address":"1 rue","city":"Casa"},"items":[{"productId":1,"name":"ThinkPad Laptop","price":8499.0,"quantity":1}],"total":8499.0,"status":"PENDING_PAYMENT","createdAt":"2026-12-14T18:46:24.599Z"}
+
+stock after (inventory):
+{"productId":1,"stock":11}
+
+$ curl "http://127.0.0.1:18084/api/orders?userId=user-1"
+[{"id":"6454b247-8655-4741-8b56-5605a7581493","userId":"user-1","customer":{"name":"Test K8s","address":"1 rue","city":"Casa"},"items":[{"productId":1,"name":"ThinkPad Laptop","price":8499.0,"quantity
+
+
+# 30 x GET /api/orders/6454b247-8655-4741-8b56-5605a7581493 from a Pod inside the cluster, through the Service orders:8084
+# (port-forward always picks ONE Pod; the Service spreads cluster traffic over the 3)
+200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 200 
+
+# requests received by each Pod (kubectl logs): all 3 answer 200, same database
+pod/orders-service-569dcd44c4-dvpff: 12 x 200
+pod/orders-service-569dcd44c4-jrt5w: 10 x 200
+pod/orders-service-569dcd44c4-l6p2b: 8 x 200
+
+# events in Kafka topic ecommerce-events
+{"eventId": "1de841d9-d197-470b-9c9f-72747ff720e5", "eventType": "OrderCreated", "source": "orders", "occurredAt": "2026-12-14T18:46:24.622Z", "orderId": "6454b247-8655-4

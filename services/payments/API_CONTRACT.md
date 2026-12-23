@@ -2,7 +2,7 @@
 
 - URL de base : `http://localhost:8085`
 - Format : JSON UTF-8
-- Version : `1.0.0`
+- Version : `2.0.0` (Lab 8 : PostgreSQL et remboursement ; les endpoints de la version 1 sont inchangés)
 - Documentation interactive : `/docs` (Swagger UI)
 
 ---
@@ -163,9 +163,11 @@ Toutes les erreurs retournent un objet JSON avec une seule clé :
 
 1. Le service interroge Orders (`GET /api/orders/{orderId}`) pour récupérer la commande.
 2. Vérifie que le statut est `PENDING_PAYMENT`.
-3. Enregistre le paiement avec le montant `total` de la commande (jamais depuis le frontend).
+3. Enregistre le paiement `PENDING` avec le montant `total` de la commande (jamais depuis le frontend).
 4. Envoie un `PATCH /api/orders/{orderId}/status` avec `{"status": "PAID"}`.
-5. Si le PATCH échoue, le paiement est supprimé (compensation) et une erreur est retournée.
+5. Si la commande est `PAID`, le paiement devient `SUCCESS`.
+6. Si Orders refuse, le paiement `PENDING` est supprimé et une erreur est retournée.
+7. Si la réponse d'Orders est perdue, le paiement reste `PENDING` (`503`). Une tâche périodique lui donne son état final.
 
 **Erreurs** :
 
@@ -178,7 +180,47 @@ Toutes les erreurs retournent un objet JSON avec une seule clé :
 | `409` | Commande annulée entre GET et PATCH         | `Order {orderId} can no longer be paid`                             |
 | `502` | Réponse inattendue du service Orders        | `Unexpected response from Orders service` / `Orders service could not mark the order as PAID, payment was not recorded` |
 | `503` | Service Orders indisponible                 | `Orders service is unavailable`                                     |
+| `503` | Réponse d'Orders perdue, paiement `PENDING` | `Payment for order {orderId} is being verified, check its status in a moment` |
+| `503` | Base PostgreSQL indisponible                | `Payments database is unavailable`                                  |
 | `500` | Erreur interne                              | `Internal server error`                                             |
+
+---
+
+### 5. `POST /api/payments/order/{orderId}/refund`
+
+**Objet** : Rembourser le paiement d'une commande annulée (transaction de compensation de la saga, Lab 8). L'appel est **idempotent** : il peut être répété sans risque.
+
+| Élément            | Valeur                                  |
+|--------------------|-----------------------------------------|
+| **Méthode HTTP**   | `POST`                                  |
+| **URL**            | `/api/payments/order/{orderId}/refund`  |
+| **Paramètres URL** | `orderId` (string, obligatoire)         |
+| **Corps requis**   | Aucun                                   |
+
+**Réponse succès** — `200 OK` : le paiement avec `"status": "REFUNDED"`.
+
+**Erreurs** :
+
+| Code  | Condition                              | Pour l'orchestrateur       |
+|-------|----------------------------------------|----------------------------|
+| `404` | Aucun paiement pour cette commande     | rien à compenser           |
+| `409` | Commande pas encore `CANCELLED`        | annuler d'abord la commande |
+| `409` | Paiement encore `PENDING`              | réessayer plus tard        |
+| `503` | Orders ou PostgreSQL indisponible      | réessayer plus tard        |
+
+---
+
+## Événements Kafka publiés
+
+Topic `ecommerce-events`, clé `orderId`, enveloppe de `docs/LAB4_CONTRACTS.md` §3.
+
+L'événement est écrit dans `payments_outbox` par la transaction qui change le paiement, puis envoyé à Kafka (environ 1 s plus tard, ou dès que Kafka est de nouveau disponible). Un événement peut arriver deux fois avec le même `eventId` : le consommateur doit ignorer un `eventId` déjà traité.
+
+| `eventType`        | Publié quand                           | `data`                                    |
+|--------------------|----------------------------------------|-------------------------------------------|
+| `PaymentCompleted` | paiement `SUCCESS`                     | `paymentId`, `amount`, `method`           |
+| `PaymentRefunded`  | paiement `REFUNDED`                    | `paymentId`, `amount`, `method`           |
+| `PaymentFailed`    | Orders a refusé, paiement abandonné    | `paymentId`, `amount`, `method`, `reason` |
 
 ---
 
@@ -188,7 +230,7 @@ Toutes les erreurs retournent un objet JSON avec une seule clé :
 
 | Interaction                     | Méthode HTTP | Endpoint côté Orders              | Données échangées              |
 |---------------------------------|-------------|-----------------------------------|--------------------------------|
-| Récupérer une commande          | `GET`       | `/api/orders/{orderId}`           | Objet Order (total, status)    |
+| Récupérer une commande (paiement, remboursement) | `GET` | `/api/orders/{orderId}` | Objet Order (total, status)    |
 | Mettre à jour le statut à PAID  | `PATCH`     | `/api/orders/{orderId}/status`    | `{"status": "PAID"}`           |
 
 ### Services qui consomment Payments
@@ -207,10 +249,17 @@ Toutes les erreurs retournent un objet JSON avec une seule clé :
 CREATE TABLE payments (
     id         TEXT PRIMARY KEY,
     order_id   TEXT NOT NULL UNIQUE,
-    amount     REAL NOT NULL CHECK(amount >= 0),
+    amount     NUMERIC(12,2) NOT NULL CHECK (amount >= 0),
     method     TEXT NOT NULL,
-    status     TEXT NOT NULL CHECK(status IN ('SUCCESS','FAILED','PENDING','REFUNDED')),
-    created_at TEXT NOT NULL
+    status     TEXT NOT NULL CHECK (status IN ('SUCCESS','FAILED','PENDING','REFUNDED')),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Événements en attente d'envoi à Kafka
+CREATE TABLE payments_outbox (
+    id    BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event JSONB NOT NULL
 );
 ```
 
@@ -234,5 +283,7 @@ Les tests automatisés se trouvent dans `tests/test_payments.py` et couvrent :
 - ✅ Compensation si PATCH retourne 409
 - ✅ Format d'erreur uniforme `{"message": "..."}`
 - ✅ CORS preflight
+
+Les tests de la saga (réponses perdues, remboursement) sont dans `tests/test_saga.py`, ceux de l'envoi à Kafka dans `tests/test_events.py`, ceux de la migration dans `tests/test_migration.py`.
 
 La collection Postman est disponible dans `postman/payments.postman_collection.json`.

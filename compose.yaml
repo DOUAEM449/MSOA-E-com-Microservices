@@ -224,6 +224,37 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 8 - CQRS read side: its own database, fed by Kafka.
+  dashboard:
+    <<: *service-defaults
+    build: ./services/dashboard
+    image: msoa/dashboard-service:1.0
+    ports:
+      - "8088:8088"
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://dashboard_user:${DASHBOARD_DB_PASSWORD:-dashboard1234}@dashboard-postgres:5432/dashboard_db
+    depends_on:
+      dashboard-postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  dashboard-postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dashboard_user
+      POSTGRES_PASSWORD: ${DASHBOARD_DB_PASSWORD:-dashboard1234}
+      POSTGRES_DB: dashboard_db
+    volumes:
+      - dashboard-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dashboard_user -d dashboard_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   # ---------------------------------------------------------------- entry point
   api-gateway:
     <<: *service-defaults
@@ -281,6 +312,7 @@ volumes:
   auth-data:
   catalog-data:
   inventory-postgres-data:
+  dashboard-postgres-data:
   orders-data:
   payments-data:
   shipping-data:

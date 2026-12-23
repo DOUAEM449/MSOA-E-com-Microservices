@@ -476,4 +476,10 @@ async def cancel_order(
                 ),
             )
         raise
+    publish_event(
+        event_type="OrderStatusChanged",
+        source="orders",
+        order_id=order_id,
+        data={"from": previous_status, "to": OrderStatus.CANCELLED.value},
+    )
     return get_order(database_path, order_id)

@@ -8,6 +8,7 @@ import logging
 import os
 
 import grpc_server
+import outbox
 import stock_logic
 from database import initialize_database
 
@@ -53,6 +54,7 @@ app.add_middleware(
 def startup():
     initialize_database()
     _start_grpc_server()
+    outbox.start()
 
 
 # gRPC interface (LAB 4), served next to REST on port 50051 by default.

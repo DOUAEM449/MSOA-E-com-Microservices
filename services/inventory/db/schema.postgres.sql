@@ -19,3 +19,28 @@ CREATE TABLE IF NOT EXISTS inventory_reservation_items (
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     PRIMARY KEY (order_id, product_id)
 );
+
+-- CQRS: every change of stock is recorded in the same transaction (outbox)
+CREATE TABLE IF NOT EXISTS stock_outbox (
+    id BIGSERIAL PRIMARY KEY,
+    operation VARCHAR(10) NOT NULL,
+    product_id INTEGER NOT NULL,
+    quantity INTEGER,
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE OR REPLACE FUNCTION record_stock_change() RETURNS trigger AS $$
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        INSERT INTO stock_outbox (operation, product_id) VALUES (TG_OP, OLD.product_id);
+    ELSE
+        INSERT INTO stock_outbox (operation, product_id, quantity)
+        VALUES (TG_OP, NEW.product_id, NEW.quantity);
+    END IF;
+    RETURN NULL;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE OR REPLACE TRIGGER stock_changes
+    AFTER INSERT OR UPDATE OR DELETE ON stock
+    FOR EACH ROW EXECUTE FUNCTION record_stock_change();

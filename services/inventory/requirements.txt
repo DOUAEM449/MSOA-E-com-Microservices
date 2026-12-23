@@ -7,3 +7,4 @@ grpcio>=1.82.1
 protobuf>=7.35
 grpcio-tools
 psycopg[binary]
+confluent-kafka>=2.6,<3.0

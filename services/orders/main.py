@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -5,6 +6,7 @@ from pathlib import Path
 from typing import Optional
 
 import httpx
+import saga
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -78,9 +80,19 @@ def create_app(
                 app.state.http_client, resolved_inventory_url
             )
         logger.info("Orders -> Inventory transport: %s", resolved_inventory_transport)
+        async def recover_sagas() -> None:
+            while True:
+                try:
+                    await saga.recover(resolved_database_path, app.state.inventory)
+                except Exception:
+                    logger.exception("Saga recovery failed")
+                await asyncio.sleep(30)
+
+        recovery = asyncio.create_task(recover_sagas())
         try:
             yield
         finally:
+            recovery.cancel()
             await app.state.inventory.close()
             close_producer()
             await app.state.http_client.aclose()

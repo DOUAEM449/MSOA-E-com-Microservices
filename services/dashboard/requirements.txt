@@ -1,0 +1,4 @@
+fastapi
+uvicorn
+confluent-kafka>=2.6,<3.0
+psycopg[binary]

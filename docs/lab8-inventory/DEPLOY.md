@@ -1,7 +1,8 @@
 # Inventory - déploiement PostgreSQL (PowerShell, depuis la racine du dépôt)
 
 ## Docker Compose
-Ajouter `INVENTORY_DB_PASSWORD=<mot de passe>` dans `.env` (lettres et chiffres).
+Mot de passe local par défaut : `inventory`. Pour en choisir un autre, ajouter
+`INVENTORY_DB_PASSWORD=<mot de passe>` dans `.env` (lettres et chiffres).
 
 ```powershell
 docker compose -f compose.yaml -f compose.build.yaml up -d --build inventory

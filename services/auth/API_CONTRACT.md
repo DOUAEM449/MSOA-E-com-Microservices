@@ -42,6 +42,7 @@ Toutes les erreurs, quel que soit l'endpoint, ont la même structure :
 | `404 Not Found` | Route inconnue |
 | `409 Conflict` | E-mail déjà utilisé |
 | `500 Internal Server Error` | Erreur inattendue du service |
+| `503 Service Unavailable` | Base de données indisponible (`Database unavailable.`) |
 
 ## Schémas de données
 
@@ -149,7 +150,7 @@ Le mot de passe et son haché ne sont **jamais** renvoyés.
 | Code | `message` |
 |---|---|
 | 401 | `Missing or invalid token.` (pas de jeton) |
-| 401 | `Session expired or invalid token.` (jeton inconnu ou déconnecté) |
+| 401 | `Session expired or invalid token.` (jeton inconnu, expiré ou déconnecté) |
 
 ## 4. `POST /api/auth/logout`
 

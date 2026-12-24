@@ -110,13 +110,35 @@ services:
   # on first start Docker copies schema.sql + seed.sql from the image into it,
   # and the data survives "docker compose down" and image upgrades.
 
+  # Lab 8: users and sessions of Auth, shared by every Auth replica.
+  auth-db:
+    image: postgres:17
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5437:5432"     # this machine only; 5433-5436 are used by other services
+    environment:
+      POSTGRES_DB: auth
+      POSTGRES_USER: auth
+      POSTGRES_PASSWORD: ${AUTH_DB_PASSWORD:-auth}
+    volumes:
+      - auth-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "auth", "-d", "auth"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   auth:
     <<: *service-defaults
     image: ${AUTH_IMAGE:?set AUTH_IMAGE in .env}
     ports:
       - "8081:8081"
-    volumes:
-      - auth-data:/app/db
+    environment:
+      <<: *common-env
+      AUTH_DATABASE_URL: postgresql://auth:${AUTH_DB_PASSWORD:-auth}@auth-db:5432/auth
+    depends_on:
+      auth-db:
+        condition: service_healthy
 
   catalog:
     <<: *service-defaults
@@ -352,7 +374,7 @@ services:
 
 volumes:
   rabbitmq-data:
-  auth-data:
+  auth-pgdata:
   catalog-data:
   inventory-postgres-data:
   dashboard-postgres-data:

@@ -39,4 +39,4 @@ Compte démo (mode mock) : `demo@msoa.shop` / `demo123`
 | Inventory | Amal | Python (FastAPI) | SQLite (`services/inventory/db/inventory.db`) |
 | Orders + Intégration | Douae (leader) | Python (FastAPI, client `httpx`) | SQLite (`services/orders/db/`) |
 | Payments | Taha | Python (FastAPI, client `httpx`) | SQLite (`services/payments/db/`) |
-| Shipping | Imane | Python (FastAPI, client `httpx`) | SQLite (`services/shipping/db/`) |
+| Shipping | Imane Ibnchakroune| Python (FastAPI, client `httpx`) | SQLite (`services/shipping/db/`) |

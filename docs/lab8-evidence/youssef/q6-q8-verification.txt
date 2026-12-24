@@ -1,0 +1,22 @@
+== Q8 : mêmes endpoints qu'avec SQLite
+[OK] register                     SQLite 201 | PostgreSQL 201
+[OK] register, doublon            SQLite 409 | PostgreSQL 409
+[OK] register, champ manquant     SQLite 400 | PostgreSQL 400
+[OK] login                        SQLite 200 | PostgreSQL 200
+[OK] login, mauvais mot de passe  SQLite 401 | PostgreSQL 401
+[OK] me                           SQLite 200 | PostgreSQL 200
+[OK] logout                       SQLite 200 | PostgreSQL 200
+[OK] me après logout              SQLite 401 | PostgreSQL 401
+== 3 réplicas, une seule base
+[OK] compte créé sur la réplique 1, login sur la réplique 2  200
+[OK] 13 appels /me répartis sur les 3 réplicas  200 x13, 401 x0
+== Q6 : le volume survit à la suppression des conteneurs
+[OK] conteneurs supprimés
+[OK] login du même compte
+[OK] session d'avant la suppression
+== Base arrêtée
+[OK] login -> 503  {"message":"Database unavailable."}
+[OK] Auth reste en vie (GET /)
+[OK] reprise sans redémarrer Auth
+[OK] la session est toujours valable
+RÉSULTAT : tout est OK

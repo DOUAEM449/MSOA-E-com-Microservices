@@ -1,51 +1,22 @@
 import hashlib
-import shutil
-import sqlite3
-import sys
-from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-SERVICE_DIR = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(SERVICE_DIR))
-
-import database  # noqa: E402
-from main import app  # noqa: E402
+from main import app
 
 
-@pytest.fixture
-def db_path(tmp_path, monkeypatch):
-    path = tmp_path / "auth.db"
-    conn = sqlite3.connect(path)
-    conn.executescript((SERVICE_DIR / "db" / "schema.sql").read_text(encoding="utf-8"))
-    conn.executescript((SERVICE_DIR / "db" / "seed.sql").read_text(encoding="utf-8"))
-    conn.commit()
-    conn.close()
-    monkeypatch.setattr(database, "DB_PATH", str(path))
-    return path
+def _stored_hash(db, email):
+    return db.execute("SELECT password_hash FROM users WHERE email = %s", (email,)).fetchone()[0]
 
 
-@pytest.fixture
-def client(db_path):
-    return TestClient(app)
-
-
-def _stored_hash(db_path, email):
-    conn = sqlite3.connect(db_path)
-    try:
-        return conn.execute("SELECT password_hash FROM users WHERE email = ?", (email,)).fetchone()[0]
-    finally:
-        conn.close()
-
-
-def test_register_stores_salted_bcrypt_hash(client, db_path):
+def test_register_stores_salted_bcrypt_hash(client, db):
     for email in ("a@test.local", "b@test.local"):
         r = client.post("/api/auth/register", json={"name": "A", "email": email, "password": "Secret123"})
         assert r.status_code == 201
 
-    h1 = _stored_hash(db_path, "a@test.local")
-    h2 = _stored_hash(db_path, "b@test.local")
+    h1 = _stored_hash(db, "a@test.local")
+    h2 = _stored_hash(db, "b@test.local")
     assert h1.startswith("$2b$")
     assert "Secret123" not in h1
     assert h1 != h2  # same password, different salt
@@ -70,22 +41,19 @@ def test_demo_account_from_seed(client):
     assert bad.status_code == 401
 
 
-def test_legacy_sha256_hash_is_upgraded_on_login(client, db_path):
+def test_legacy_sha256_hash_is_upgraded_on_login(client, db):
     legacy = hashlib.sha256(b"OldPass1").hexdigest()
-    conn = sqlite3.connect(db_path)
-    conn.execute(
-        "INSERT INTO users VALUES ('old-1','Old','old@test.local',?,'CUSTOMER','2026-01-01T00:00:00Z')",
+    db.execute(
+        "INSERT INTO users VALUES ('old-1','Old','old@test.local',%s,'CUSTOMER','2026-01-01T00:00:00Z')",
         (legacy,),
     )
-    conn.commit()
-    conn.close()
 
     assert client.post("/api/auth/login", json={"email": "old@test.local", "password": "bad"}).status_code == 401
-    assert _stored_hash(db_path, "old@test.local") == legacy
+    assert _stored_hash(db, "old@test.local") == legacy
 
     r = client.post("/api/auth/login", json={"email": "old@test.local", "password": "OldPass1"})
     assert r.status_code == 200
-    upgraded = _stored_hash(db_path, "old@test.local")
+    upgraded = _stored_hash(db, "old@test.local")
     assert upgraded.startswith("$2b$")
 
     again = client.post("/api/auth/login", json={"email": "old@test.local", "password": "OldPass1"})
@@ -154,24 +122,3 @@ def test_session_lifecycle(client):
 
 def test_unknown_route_uses_error_schema(client):
     _assert_error(client.get("/api/auth/unknown"), 404)
-
-
-# ---- Lab 6: fresh container, no db/auth.db yet ----
-
-def test_fresh_database_is_created_on_startup(tmp_path, monkeypatch):
-    fresh = tmp_path / "new-dir" / "auth.db"
-    monkeypatch.setattr(database, "DB_PATH", str(fresh))
-    with TestClient(app) as c:  # `with` runs the startup (lifespan)
-        assert fresh.exists()
-        assert c.post("/api/auth/login", json={"email": "demo@msoa.shop", "password": "demo123"}).status_code == 200
-        assert c.post("/api/auth/register", json={"name": "N", "email": "n@test.local", "password": "p"}).status_code == 201
-
-
-def test_startup_keeps_existing_users(db_path, monkeypatch):
-    with TestClient(app) as c:
-        assert c.post("/api/auth/register", json={"name": "K", "email": "k@test.local", "password": "p"}).status_code == 201
-    with TestClient(app) as c:  # second start: nothing is reset or duplicated
-        assert c.post("/api/auth/login", json={"email": "k@test.local", "password": "p"}).status_code == 200
-    conn = sqlite3.connect(db_path)
-    assert conn.execute("SELECT COUNT(*) FROM users WHERE email = 'demo@msoa.shop'").fetchone()[0] == 1
-    conn.close()

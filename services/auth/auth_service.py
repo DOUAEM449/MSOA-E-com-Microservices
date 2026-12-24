@@ -1,15 +1,17 @@
 import hashlib
 import hmac
+import os
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import bcrypt
 from fastapi import HTTPException
-from database import get_db
+from psycopg.errors import UniqueViolation
+
+from database import transaction
 from schemas import RegisterRequest, LoginRequest, UserResponse
 
-# تخزين الجلسات (Tokens)
-SESSIONS = {}
+SESSION_TTL = timedelta(hours=float(os.getenv("AUTH_SESSION_TTL_HOURS", "24")))
 
 BCRYPT_ROUNDS = 12
 
@@ -36,17 +38,10 @@ def verify_password(password: str, stored_hash: str) -> bool:
     return False
 
 
-def _upgrade_legacy_hash(user_id: str, password: str) -> None:
-    """Re-hash a legacy SHA-256 password with bcrypt after a successful login."""
-    conn = get_db()
-    try:
-        conn.execute(
-            "UPDATE users SET password_hash = ? WHERE id = ?",
-            (hash_password(password), user_id),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+def _hash_token(token: str) -> str:
+    """Only a hash of the token is stored: reading the table does not give a usable token."""
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
 
 def _is_valid_email(email: str) -> bool:
     local, sep, domain = email.partition("@")
@@ -59,99 +54,88 @@ def register_user(req: RegisterRequest) -> UserResponse:
     if not _is_valid_email(req.email.strip()):
         raise HTTPException(status_code=400, detail="Invalid email format.")
 
-    conn = get_db()
-    cursor = conn.cursor()
-    
-    cursor.execute("SELECT id FROM users WHERE email = ?", (req.email.lower().strip(),))
-    if cursor.fetchone():
-        conn.close()
-        raise HTTPException(status_code=409, detail="Email already registered.")
-    
     if len(req.password.encode("utf-8")) > 72:
-        conn.close()
         raise HTTPException(status_code=400, detail="Password must be at most 72 bytes.")
 
-    user_id = str(uuid.uuid4())
+    user = UserResponse(
+        id=str(uuid.uuid4()),
+        name=req.name.strip(),
+        email=req.email.lower().strip(),
+        role="CUSTOMER",
+    )
     pw_hash = hash_password(req.password)
-    created_at = datetime.now(timezone.utc).isoformat()
-    clean_name = req.name.strip()
-    clean_email = req.email.lower().strip()
-    
-    cursor.execute(
-        "INSERT INTO users (id, name, email, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        (user_id, clean_name, clean_email, pw_hash, "CUSTOMER", created_at)
-    )
-    conn.commit()
-    conn.close()
-    
-    return UserResponse(
-        id=user_id,
-        name=clean_name,
-        email=clean_email,
-        role="CUSTOMER"
-    )
+    try:
+        with transaction() as conn:
+            conn.execute(
+                "INSERT INTO users (id, name, email, password_hash, role, created_at) "
+                "VALUES (%s, %s, %s, %s, %s, %s)",
+                (user.id, user.name, user.email, pw_hash, user.role, datetime.now(timezone.utc)),
+            )
+    except UniqueViolation:
+        # The UNIQUE constraint decides, so two replicas can never both accept the same e-mail.
+        raise HTTPException(status_code=409, detail="Email already registered.")
+    return user
+
 
 def authenticate_user(req: LoginRequest):
     if not req.email.strip() or not req.password:
         raise HTTPException(status_code=400, detail="Email and password are required.")
 
-    conn = get_db()
-    cursor = conn.cursor()
-    
-    cursor.execute("SELECT * FROM users WHERE email = ?", (req.email.lower().strip(),))
-    user = cursor.fetchone()
-    conn.close()
-    
-    if not user:
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
-    
-    if not verify_password(req.password, user["password_hash"]):
-        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    with transaction() as conn:
+        user = conn.execute(
+            "SELECT id, name, email, role, password_hash FROM users WHERE email = %s",
+            (req.email.lower().strip(),),
+        ).fetchone()
 
-    if _is_legacy_sha256(user["password_hash"]):
-        _upgrade_legacy_hash(user["id"], req.password)
+    # bcrypt is slow on purpose: it runs without holding a database connection.
+    if not user or not verify_password(req.password, user["password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    old_hash = user.pop("password_hash")
+    new_hash = hash_password(req.password) if _is_legacy_sha256(old_hash) else None
 
     token = f"token-{uuid.uuid4()}"
-    user_data = {
-        "id": user["id"],
-        "name": user["name"],
-        "email": user["email"],
-        "role": user["role"]
-    }
-    SESSIONS[token] = user_data
-    
-    return user_data, token
+    with transaction() as conn:
+        if new_hash:
+            conn.execute(
+                "UPDATE users SET password_hash = %s WHERE id = %s AND password_hash = %s",
+                (new_hash, user["id"], old_hash),
+            )
+        conn.execute("DELETE FROM sessions WHERE expires_at <= now()")
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (%s, %s, %s)",
+            (_hash_token(token), user["id"], datetime.now(timezone.utc) + SESSION_TTL),
+        )
+    return user, token
+
+
+def _read_token(raw_authorization: str = None, token_param: str = None):
+    if raw_authorization:
+        value = raw_authorization.strip().strip('"').strip("'")
+        return value.split(" ", 1)[1].strip() if value.startswith("Bearer ") else value
+    if token_param:
+        return token_param.strip().strip('"').strip("'")
+    return None
+
 
 def get_user_by_token(raw_authorization: str = None, token_param: str = None) -> dict:
-    actual_token = None
-    if raw_authorization:
-        clean_auth = raw_authorization.strip().strip('"').strip("'")
-        if clean_auth.startswith("Bearer "):
-            actual_token = clean_auth.split(" ", 1)[1].strip()
-        else:
-            actual_token = clean_auth
-    elif token_param:
-        actual_token = token_param.strip().strip('"').strip("'")
-    
-    if not actual_token:
+    token = _read_token(raw_authorization, token_param)
+    if not token:
         raise HTTPException(status_code=401, detail="Missing or invalid token.")
-    
-    if actual_token not in SESSIONS:
+
+    with transaction() as conn:
+        user = conn.execute(
+            "SELECT u.id, u.name, u.email, u.role FROM sessions s JOIN users u ON u.id = s.user_id "
+            "WHERE s.token_hash = %s AND s.expires_at > now()",
+            (_hash_token(token),),
+        ).fetchone()
+    if not user:
         raise HTTPException(status_code=401, detail="Session expired or invalid token.")
-    
-    return SESSIONS[actual_token]
+    return user
+
 
 def logout_user(raw_authorization: str = None, token_param: str = None):
-    actual_token = None
-    if raw_authorization:
-        clean_auth = raw_authorization.strip().strip('"').strip("'")
-        if clean_auth.startswith("Bearer "):
-            actual_token = clean_auth.split(" ", 1)[1].strip()
-        else:
-            actual_token = clean_auth
-    elif token_param:
-        actual_token = token_param.strip().strip('"').strip("'")
-        
-    if actual_token:
-        SESSIONS.pop(actual_token, None)
+    token = _read_token(raw_authorization, token_param)
+    if token:
+        with transaction() as conn:
+            conn.execute("DELETE FROM sessions WHERE token_hash = %s", (_hash_token(token),))
     return {"success": True}

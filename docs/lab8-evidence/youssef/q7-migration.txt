@@ -1,0 +1,22 @@
+### 1re exécution (base PostgreSQL vide)
+SQLite     : 3 user(s)
+  de***                    copied, identical
+  st***                    copied, identical
+  yo***                    copied, identical
+PostgreSQL : 3 user(s) (3 copied, 0 already there)
+
+### 2e exécution
+SQLite     : 3 user(s)
+  de***                    already there, kept
+  st***                    already there, kept
+  yo***                    already there, kept
+PostgreSQL : 3 user(s) (0 copied, 3 already there)
+
+### Table users dans PostgreSQL (sans e-mail ni hash)
+ demo |   role   | taille_hash |          created_at           
+------+----------+-------------+-------------------------------
+ t    | CUSTOMER |          64 | 2026-11-04 10:00:00+00
+ f    | CUSTOMER |          64 | 2026-11-06 20:10:17.556626+00
+ f    | CUSTOMER |          64 | 2026-11-06 20:12:22.860269+00
+(3 rows)
+

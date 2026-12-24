@@ -2,3 +2,4 @@ fastapi
 uvicorn[standard]
 pydantic
 bcrypt>=4.0
+psycopg[binary,pool]>=3.2,<4.0

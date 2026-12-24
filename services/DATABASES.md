@@ -3,7 +3,7 @@
 Six independent databases for six independently implemented REST microservices. Each folder contains a ready-to-use `.db` file, `schema.sql`, and `seed.sql`.
 
 ## Ownership
-- `auth/auth.db`: users
+- `auth/auth.db`: users (Lab 8: source of the migration only, Auth now uses PostgreSQL)
 - `catalog/catalog.db`: products
 - `inventory/inventory.db`: stock
 - `orders/orders.db`: orders and order_items

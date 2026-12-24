@@ -5,15 +5,20 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from contextlib import asynccontextmanager
 
+import psycopg
+
 import database
 from routes import router as auth_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Lab 6: in a fresh container there is no db/auth.db yet; create it.
-    database.initialize_database()
-    yield
+    database.open_pool()
+    try:
+        database.initialize_database()
+        yield
+    finally:
+        database.close_pool()
 
 
 app = FastAPI(
@@ -63,6 +68,13 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return JSONResponse(status_code=400, content={"message": message})
 
 
+# Lab 8: the database is now a separate server, so it can be down while Auth is up.
+# psycopg_pool.PoolTimeout is a psycopg.OperationalError too.
+@app.exception_handler(psycopg.OperationalError)
+async def database_unavailable_handler(request: Request, exc: psycopg.OperationalError):
+    return JSONResponse(status_code=503, content={"message": "Database unavailable."})
+
+
 @app.exception_handler(Exception)
 async def unexpected_exception_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"message": "Internal server error."})
@@ -70,6 +82,13 @@ async def unexpected_exception_handler(request: Request, exc: Exception):
 @app.get("/")
 def health_check():
     return {"service": "Auth Service", "status": "UP", "port": 8081}
+
+@app.get("/health")
+def database_health():
+    """200 only when the database answers (GET / says only that the process runs)."""
+    with database.transaction() as conn:
+        conn.execute("SELECT 1")
+    return {"status": "UP", "database": "UP"}
 
 if __name__ == "__main__":
     import uvicorn

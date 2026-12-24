@@ -255,6 +255,23 @@
           }
         }
       }
+    },
+    "/health": {
+      "get": {
+        "summary": "Database Health",
+        "description": "200 only when the database answers (GET / says only that the process runs).",
+        "operationId": "database_health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {

@@ -1,36 +1,69 @@
+"""PostgreSQL access of the Auth service (Lab 8).
+
+AUTH_DATABASE_URL selects the database. Every replica of the service connects to
+the same one, so they all see the same users and the same sessions.
+"""
 import os
-import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
 
-DB_DIR = os.path.join(os.path.dirname(__file__), "db")
-DB_PATH = os.path.join(DB_DIR, "auth.db")
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
+
+DB_DIR = Path(__file__).resolve().parent / "db"
+DEFAULT_URL = "postgresql://auth:auth@127.0.0.1:5437/auth"
+
+# Any constant works: it only has to be the same in every replica.
+_INIT_LOCK = 8081
+
+_pool = None
 
 
-def get_db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    return conn
+def database_url() -> str:
+    return os.getenv("AUTH_DATABASE_URL", DEFAULT_URL)
 
 
-def initialize_database():
-    """Create the users table and the demo account when they are missing.
+def open_pool() -> None:
+    global _pool
+    if _pool is None:
+        pool = ConnectionPool(
+            database_url(),
+            min_size=1,
+            max_size=10,
+            timeout=5,  # seconds to wait for a connection before answering 503
+            kwargs={"row_factory": dict_row, "connect_timeout": 5},
+            check=ConnectionPool.check_connection,  # replaces connections broken by a DB restart
+            open=False,
+        )
+        try:
+            pool.open(wait=True, timeout=30)  # the database may still be starting
+        except Exception:
+            pool.close()
+            raise
+        _pool = pool
 
-    Needed in a fresh container (Lab 6): db/*.db is not copied into the image,
-    so the service must build its own database from db/schema.sql and
-    db/seed.sql, like the other services do. Safe to run on every start:
-    an existing database and its users are left untouched.
-    """
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    conn = sqlite3.connect(DB_PATH)
-    try:
-        has_users_table = conn.execute(
-            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'users'"
-        ).fetchone()
-        if not has_users_table:
-            with open(os.path.join(DB_DIR, "schema.sql"), encoding="utf-8") as f:
-                conn.executescript(f.read())
-        if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-            with open(os.path.join(DB_DIR, "seed.sql"), encoding="utf-8") as f:
-                conn.executescript(f.read())
-        conn.commit()
-    finally:
-        conn.close()
+
+def close_pool() -> None:
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+
+
+@contextmanager
+def transaction():
+    """One connection, one transaction: commit on success, rollback on error."""
+    if _pool is None:
+        raise RuntimeError("Database pool is not open")
+    with _pool.connection() as conn:
+        yield conn
+
+
+def initialize_database() -> None:
+    """Create the tables, and the demo account when there is no user yet."""
+    with transaction() as conn:
+        # Several replicas can start together: only one initializes at a time.
+        conn.execute("SELECT pg_advisory_xact_lock(%s)", (_INIT_LOCK,))
+        conn.execute((DB_DIR / "schema.postgres.sql").read_text(encoding="utf-8"))
+        if conn.execute("SELECT NOT EXISTS (SELECT 1 FROM users) AS empty").fetchone()["empty"]:
+            conn.execute((DB_DIR / "seed.sql").read_text(encoding="utf-8"))

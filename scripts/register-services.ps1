@@ -13,9 +13,7 @@ $services = [ordered]@{
     "shipping-service"         = "http://127.0.0.1:8086"
     "events-analytics-service" = "http://127.0.0.1:8087"
     "dashboard-service" = "http://127.0.0.1:8088"
-}
-if ($env:ANALYTICS_SERVICE_URL) {
-    $services["analytics-service"] = $env:ANALYTICS_SERVICE_URL
+    "analytics-service"        = "http://127.0.0.1:8087"   # HTTP activity (Lab 5 Problem 3)
 }
 
 $endpoint = "$($GatewayUrl.TrimEnd('/'))/registry/register"

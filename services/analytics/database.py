@@ -47,6 +47,14 @@ def init_db(database_url=None):
                 );
                 CREATE INDEX IF NOT EXISTS idx_events_order_id ON events(order_id);
                 CREATE INDEX IF NOT EXISTS idx_events_type ON events(event_type);
+                -- Lab 5 Problem 3: HTTP requests seen by the Gateway
+                CREATE TABLE IF NOT EXISTS activities (
+                    activity_id TEXT PRIMARY KEY,
+                    activity JSONB NOT NULL,
+                    received_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                );
+                CREATE INDEX IF NOT EXISTS idx_activities_received_at
+                    ON activities(received_at);
             """)
     except Exception:
         close_db()
@@ -89,3 +97,27 @@ def save_event(event):
             Jsonb(event["data"]),
         ))
         return cursor.rowcount == 1
+
+
+def save_activity(activity):
+    """Lab 5: save one HTTP activity. False when it was already saved."""
+    required = ["activityId", "method", "path", "statusCode", "durationMs", "occurredAt"]
+    if not all(key in activity for key in required):
+        raise ValueError("Invalid activity envelope")
+    with get_db() as conn:
+        cursor = conn.execute(
+            "INSERT INTO activities (activity_id, activity) VALUES (%s, %s) "
+            "ON CONFLICT (activity_id) DO NOTHING",
+            (str(activity["activityId"]), Jsonb(activity)),
+        )
+        return cursor.rowcount == 1
+
+
+def get_activities(limit=100, offset=0):
+    with get_db() as conn:
+        rows = conn.execute(
+            "SELECT activity FROM activities "
+            "ORDER BY received_at DESC, activity_id DESC LIMIT %s OFFSET %s",
+            (limit, offset),
+        ).fetchall()
+    return [row["activity"] for row in rows]

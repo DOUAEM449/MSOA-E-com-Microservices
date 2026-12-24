@@ -32,7 +32,7 @@ repository root after each Gateway restart, or register each service individuall
 | `/api/orders` | orders-service | http://127.0.0.1:8084 |
 | `/api/payments` | payments-service | http://127.0.0.1:8085 |
 | `/api/shipments` | shipping-service | http://127.0.0.1:8086 |
-| `/activity` | analytics-service (professor's service) | `ANALYTICS_SERVICE_URL` |
+| `/activity` | analytics-service (HTTP activity, stored by Analytics) | registry, or `ANALYTICS_SERVICE_URL` |
 | `/api/analytics` | events-analytics-service (Lab 4 Kafka) | http://127.0.0.1:8087 |
 | `/api/dashboard` | dashboard-service (Lab 8 CQRS, Amal) | http://127.0.0.1:8088 |
 

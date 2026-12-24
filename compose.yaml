@@ -132,8 +132,30 @@ services:
     ports:
       - "8083:8083"
       # 50051 (gRPC) is NOT published: only orders uses it, inside the network.
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://inventory_user:${INVENTORY_DB_PASSWORD:-inventory}@inventory-postgres:5432/inventory_db
+    depends_on:
+      inventory-postgres:
+        condition: service_healthy
+
+  # Lab 8 - database owned by Inventory only.
+  inventory-postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: inventory_user
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:-inventory}
+      POSTGRES_DB: inventory_db
+    ports:
+      - "127.0.0.1:5433:5432"     # for the SQLite migration run from the host
     volumes:
-      - inventory-data:/app/db
+      - inventory-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U inventory_user -d inventory_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   # Lab 8: Orders no longer uses SQLite. Its data is in this PostgreSQL server,
   # so every Orders replica reads and writes the same database.
@@ -243,6 +265,37 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 8 - CQRS read side: its own database, fed by Kafka.
+  dashboard:
+    <<: *service-defaults
+    build: ./services/dashboard
+    image: msoa/dashboard-service:1.0
+    ports:
+      - "8088:8088"
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://dashboard_user:${DASHBOARD_DB_PASSWORD:-dashboard1234}@dashboard-postgres:5432/dashboard_db
+    depends_on:
+      dashboard-postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+
+  dashboard-postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dashboard_user
+      POSTGRES_PASSWORD: ${DASHBOARD_DB_PASSWORD:-dashboard1234}
+      POSTGRES_DB: dashboard_db
+    volumes:
+      - dashboard-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U dashboard_user -d dashboard_db"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
   # ---------------------------------------------------------------- entry point
   api-gateway:
     <<: *service-defaults
@@ -278,6 +331,7 @@ services:
         payments-service=http://payments:8085
         shipping-service=http://shipping:8086
         events-analytics-service=http://analytics:8087
+        analytics-service=http://analytics:8087
         dashboard-service=http://dashboard:8088
     command:
       - python
@@ -300,7 +354,8 @@ volumes:
   rabbitmq-data:
   auth-data:
   catalog-data:
-  inventory-data:
+  inventory-postgres-data:
+  dashboard-postgres-data:
   orders-pgdata:
   payments-data:
   shipping-data:

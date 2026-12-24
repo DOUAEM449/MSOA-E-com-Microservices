@@ -105,3 +105,15 @@ def test_migration_can_run_twice(db, tmp_path):
     database.init_db()
     [found] = analytics_service.get_events()
     assert (found["data"], found["receivedAt"]) == ({"total": 5}, "2026-11-27 17:46:00")
+
+
+def test_http_activity_is_saved_once(db):
+    activity = {
+        "activityId": "a1", "method": "GET", "path": "/products", "statusCode": 200,
+        "durationMs": 1.5, "occurredAt": "2026-12-24T10:00:00Z", "browser": "Edge",
+    }
+    assert database.save_activity(activity) is True
+    assert database.save_activity(activity) is False
+    assert database.get_activities() == [activity]
+    with pytest.raises(ValueError):
+        database.save_activity({"activityId": "a2"})

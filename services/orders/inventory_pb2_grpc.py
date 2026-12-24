@@ -5,7 +5,7 @@ import warnings
 
 import inventory_pb2 as inventory__pb2
 
-GRPC_GENERATED_VERSION = '1.82.1'
+GRPC_GENERATED_VERSION = '1.86.1'
 GRPC_VERSION = grpc.__version__
 _version_not_supported = False
 

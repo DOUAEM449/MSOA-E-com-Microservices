@@ -62,6 +62,16 @@ def initialize_database(database_path: Optional[DatabasePath] = None) -> None:
             """
         )
         connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS order_sagas (
+                order_id TEXT PRIMARY KEY,
+                state TEXT NOT NULL,
+                items TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            )
+            """
+        )
+        connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_orders_user_created "
             "ON orders(user_id, created_at DESC)"
         )

@@ -90,6 +90,7 @@ class InventoryItem(BaseModel):
 
 class InventoryRequest(BaseModel):
     items: List[InventoryItem] = Field(min_length=1)
+    orderId: str = Field(default="", max_length=100)
 
 
 # =====================================
@@ -146,8 +147,8 @@ def check_inventory(request: InventoryRequest):
 def reserve_inventory(request: InventoryRequest):
 
     try:
-        stock_logic.reserve(aggregate_items(request.items))
-    except stock_logic.InsufficientStock as error:
+        stock_logic.reserve(aggregate_items(request.items), request.orderId)
+    except (stock_logic.InsufficientStock, stock_logic.ReservationReleased) as error:
         raise HTTPException(status_code=409, detail=error.message)
     except Exception:
         logger.exception("Inventory reservation failed")
@@ -167,7 +168,7 @@ def reserve_inventory(request: InventoryRequest):
 def release_inventory(request: InventoryRequest):
 
     try:
-        stock_logic.release(aggregate_items(request.items))
+        stock_logic.release(aggregate_items(request.items), request.orderId)
     except stock_logic.ProductNotFound as error:
         raise HTTPException(status_code=404, detail=error.message)
     except Exception:

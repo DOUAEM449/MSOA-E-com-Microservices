@@ -10,6 +10,7 @@ from uuid import uuid4
 import httpx
 from fastapi import HTTPException
 
+import saga
 from database import DatabasePath, get_connection
 from schemas import CreateOrderInput, OrderStatus
 from events import publish_event
@@ -179,12 +180,13 @@ async def _catalog_products(
 
 
 async def _reserve_inventory(
-    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]]
+    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]],
+    order_id: str = "",
 ) -> None:
     try:
         response = await client.post(
             f"{inventory_url.rstrip('/')}/api/inventory/reserve",
-            json={"items": items},
+            json={"items": items, "orderId": order_id},
         )
     except httpx.TimeoutException:
         logger.warning("Inventory reservation request timed out")
@@ -205,12 +207,13 @@ async def _reserve_inventory(
 
 
 async def _release_inventory(
-    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]]
+    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]],
+    order_id: str = "",
 ) -> None:
     try:
         response = await client.post(
             f"{inventory_url.rstrip('/')}/api/inventory/release",
-            json={"items": items},
+            json={"items": items, "orderId": order_id},
         )
     except httpx.TimeoutException:
         logger.warning("Inventory release request timed out")
@@ -275,8 +278,21 @@ async def create_order(
         raise HTTPException(status_code=400, detail="Order total is invalid.")
 
     await inventory.ensure_available(inventory_items)
-    await inventory.reserve(inventory_items)
+
+    # Saga (orchestration), see saga.py
     order_id = str(uuid4())
+    saga.start(database_path, order_id, inventory_items)
+    try:
+        await inventory.reserve(inventory_items, order_id)
+    except HTTPException as error:
+        # A timeout does not tell whether the stock was reserved: compensate.
+        # A business refusal (400/404/409) reserved nothing.
+        if error.status_code < 500:
+            saga.finish(database_path, order_id, "COMPENSATED")
+        else:
+            await saga.compensate(database_path, inventory, order_id)
+        raise
+
     created_at = _created_at()
     try:
         with get_connection(database_path) as connection:
@@ -314,20 +330,19 @@ async def create_order(
                     for item in order_items
                 ],
             )
+            # Same local transaction as the order: the saga is complete.
+            connection.execute(
+                "UPDATE order_sagas SET state = 'COMPLETED' WHERE order_id = ?",
+                (order_id,),
+            )
     except sqlite3.Error:
         logger.exception("Could not persist order %s", order_id)
-        try:
-            await inventory.release(inventory_items)
-        except HTTPException:
-            logger.exception(
-                "Could not compensate inventory reservation for order %s",
-                order_id,
-            )
+        if not await saga.compensate(database_path, inventory, order_id):
             raise HTTPException(
                 status_code=500,
                 detail=(
-                    "Order creation failed and reserved stock could not be "
-                    "released. Contact support."
+                    "Order creation failed. The reserved stock will be released "
+                    "when the Orders service retries."
                 ),
             )
         raise HTTPException(
@@ -443,7 +458,7 @@ async def cancel_order(
         for item in order["items"]
     ]
     try:
-        await inventory.release(items)
+        await inventory.release(items, saga.reservation_id(database_path, order_id))
     except HTTPException:
         try:
             with get_connection(database_path) as connection:

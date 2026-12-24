@@ -1,0 +1,110 @@
+# Q7 - Payments 3.0 in Kubernetes (k3s v1.34.1), 24/12/2026
+# Calls go straight to the Service payments, without the API Gateway.
+# Order 20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e, created by Orders for user-1.
+# Tokens signed by tools/dev_auth.py: $CUSTOMER1 (user-1), $CUSTOMER2 (user-2), $ADMIN.
+
+=== a. No JWT ===
+# list of payments
+$ curl http://127.0.0.1:18085/api/payments
+{"message":"Authentication required"}
+-> HTTP 401
+
+# pay the order
+$ curl -X POST http://127.0.0.1:18085/api/payments -d '{"orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","method":"CARD"}'
+{"message":"Authentication required"}
+-> HTTP 401
+
+# public endpoint
+$ curl http://127.0.0.1:18085/health
+{"status":"UP"}
+-> HTTP 200
+
+=== b. Invalid or expired JWT ===
+# expired one minute ago
+$ curl -H 'Authorization: Bearer $EXPIRED_ADMIN' http://127.0.0.1:18085/api/payments
+{"message":"Token has expired"}
+-> HTTP 401
+
+# token of user-1 whose role was changed to ADMIN
+$ curl -H 'Authorization: Bearer $FORGED' http://127.0.0.1:18085/api/payments
+{"message":"Invalid token"}
+-> HTTP 401
+
+# old opaque token of Auth
+$ curl -H 'Authorization: Bearer token-3f1c...' http://127.0.0.1:18085/api/payments
+{"message":"Invalid token"}
+-> HTTP 401
+
+=== c. Valid JWT, insufficient permissions ===
+# a customer lists all the payments
+$ curl -H 'Authorization: Bearer $CUSTOMER1' http://127.0.0.1:18085/api/payments
+{"message":"Administrators or the scope payments:read only"}
+-> HTTP 403
+
+# user-2 pays the order of user-1
+$ curl -X POST -H 'Authorization: Bearer $CUSTOMER2' http://127.0.0.1:18085/api/payments -d '{"orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","method":"CARD"}'
+{"message":"This order belongs to another customer"}
+-> HTTP 403
+
+# even an administrator cannot refund on this port
+$ curl -X POST -H 'Authorization: Bearer $ADMIN' http://127.0.0.1:18085/api/payments/order/20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e/refund
+{"message":"Only the Orders service may refund a payment"}
+-> HTTP 403
+
+=== d. Valid JWT, required permissions ===
+# user-1 pays their order
+$ curl -X POST -H 'Authorization: Bearer $CUSTOMER1' http://127.0.0.1:18085/api/payments -d '{"orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","method":"CARD"}'
+{"id":"payment-ca4adbf9","orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:35:17Z"}
+-> HTTP 201
+
+# user-1 reads their payment
+$ curl -H 'Authorization: Bearer $CUSTOMER1' http://127.0.0.1:18085/api/payments/order/20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e
+{"id":"payment-ca4adbf9","orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:35:17Z"}
+-> HTTP 200
+
+# user-2 cannot read it (case c)
+$ curl -H 'Authorization: Bearer $CUSTOMER2' http://127.0.0.1:18085/api/payments/order/20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e
+{"message":"This payment belongs to another customer"}
+-> HTTP 403
+
+# the administrator lists all the payments
+$ curl -H 'Authorization: Bearer $ADMIN' http://127.0.0.1:18085/api/payments
+[{"id":"payment-ca4adbf9","orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:35:17Z"}]
+-> HTTP 200
+
+# Auth is not deployed in this cluster: no Pod called it to verify these tokens.
+$ kubectl get deployments
+NAME                 READY   UP-TO-DATE   AVAILABLE   AGE
+catalog-deployment   1/1     1            1           3m51s
+inventory            1/1     1            1           3m48s
+orders-service       1/1     1            1           3m51s
+payments-db          1/1     1            1           4m19s
+payments-mtls        1/1     1            1           3m53s
+payments-service     3/3     3            3           3m53s
+
+=== Same scenarios through the API Gateway (port 18080, code of the team, unchanged) ===
+# a. no JWT
+$ curl http://127.0.0.1:18080/api/payments
+{"message":"Authentication required"}
+-> HTTP 401
+
+# b. expired
+$ curl -H 'Authorization: Bearer $EXPIRED_ADMIN' http://127.0.0.1:18080/api/payments
+{"message":"Token has expired"}
+-> HTTP 401
+
+# c. customer
+$ curl -H 'Authorization: Bearer $CUSTOMER1' http://127.0.0.1:18080/api/payments
+{"message":"Administrators or the scope payments:read only"}
+-> HTTP 403
+
+# d. administrator
+$ curl -H 'Authorization: Bearer $ADMIN' http://127.0.0.1:18080/api/payments
+[{"id":"payment-ca4adbf9","orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:35:17Z"}]
+-> HTTP 200
+
+# refund through the gateway
+$ curl -X POST -H 'Authorization: Bearer $ADMIN' http://127.0.0.1:18080/api/payments/order/any/refund
+{"message":"Only the Orders service may refund a payment"}
+-> HTTP 403
+

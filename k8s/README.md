@@ -14,7 +14,8 @@ Les services s'appellent entre eux par le **nom de leur Service Kubernetes**. Ce
 | catalog | `catalog` | 8082 | `salmaelouarrate/catalog-service:...` |
 | inventory | `inventory` | 8083 + 50051 (gRPC) | `amalguerdani/inventory-service:...` |
 | orders | `orders` | 8084 | `douaemoussaoui1/orders-service:1.0` |
-| payments | `payments` | 8085 | `tahakachmar/payments-service:1.0` |
+| payments | `payments` | 8085 | `tahakachmar/payments-service:3.0` (Lab 9) |
+| payments, appels internes (mTLS) | `payments-mtls` | 8445 | même image |
 | shipping | `shipping` | 8086 | `imaneibnchakroune9/shipping-service:1.0` |
 | analytics | `analytics` | 8087 | `douaemoussaoui1/analytics-service:1.0` |
 | gateway | `api-gateway` | 8080 | `douaemoussaoui1/api-gateway:1.0` |

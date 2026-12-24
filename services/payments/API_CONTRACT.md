@@ -2,7 +2,8 @@
 
 - URL de base : `http://localhost:8085`
 - Format : JSON UTF-8
-- Version : `2.0.0` (Lab 8 : PostgreSQL et remboursement ; les endpoints de la version 1 sont inchangés)
+- URL interne (mTLS, Lab 9) : `https://localhost:8445` ; dans Kubernetes `https://payments-mtls:8445`
+- Version : `3.0.0` (Lab 9 : JWT obligatoire, remboursement réservé à Orders ; les corps des requêtes et des réponses sont inchangés)
 - Documentation interactive : `/docs` (Swagger UI)
 
 ---
@@ -13,6 +14,30 @@
 |----------------|----------------------------------------------|
 | `Content-Type` | `application/json` (pour `POST /api/payments`) |
 | `Accept`       | `application/json` (recommandé)              |
+| `Authorization` | `Bearer <JWT>` (tous les endpoints sauf `/`, `/health` et le remboursement) |
+
+---
+
+## Accès (Lab 9)
+
+Le JWT est signé par Auth en `RS256`. Payments le vérifie avec la clé publique, sans appeler Auth. Contrat du jeton : [`docs/lab9-payments-answers.md`](docs/lab9-payments-answers.md), Q4b.
+
+| Endpoint | Qui peut l'appeler |
+|---|---|
+| `GET /`, `GET /health` | tout le monde |
+| `GET /api/payments` | rôle `ADMIN`, ou scope `payments:read` |
+| `GET /api/payments/order/{orderId}` | le client qui a payé, rôle `ADMIN`, ou scope `payments:read` |
+| `POST /api/payments` | le propriétaire de la commande (`sub` du jeton = `userId` de la commande) |
+| `POST /api/payments/order/{orderId}/refund` | le service Orders, avec son certificat TLS, sur le port `8445` |
+
+| Code | Condition | Message |
+|---|---|---|
+| `401` | Pas de jeton | `Authentication required` |
+| `401` | Jeton expiré | `Token has expired` |
+| `401` | Signature, émetteur, audience ou format incorrect | `Invalid token` |
+| `403` | Identité connue, droits insuffisants | selon l'endpoint |
+
+Les réponses `401` portent l'en-tête `WWW-Authenticate: Bearer`.
 
 ---
 
@@ -190,6 +215,8 @@ Toutes les erreurs retournent un objet JSON avec une seule clé :
 
 **Objet** : Rembourser le paiement d'une commande annulée (transaction de compensation de la saga, Lab 8). L'appel est **idempotent** : il peut être répété sans risque.
 
+Réservé à Orders : sur `https://…:8445`, avec un certificat client dont le nom DNS est `orders`. Sans certificat reconnu, la connexion TLS est refusée. Avec un autre certificat, ou sur le port `8085`, la réponse est `403`.
+
 | Élément            | Valeur                                  |
 |--------------------|-----------------------------------------|
 | **Méthode HTTP**   | `POST`                                  |
@@ -253,7 +280,8 @@ CREATE TABLE payments (
     method     TEXT NOT NULL,
     status     TEXT NOT NULL CHECK (status IN ('SUCCESS','FAILED','PENDING','REFUNDED')),
     created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    user_id    TEXT              -- Lab 9 : client qui a payé (vide pour les anciens paiements)
 );
 
 -- Événements en attente d'envoi à Kafka
@@ -284,6 +312,6 @@ Les tests automatisés se trouvent dans `tests/test_payments.py` et couvrent :
 - ✅ Format d'erreur uniforme `{"message": "..."}`
 - ✅ CORS preflight
 
-Les tests de la saga (réponses perdues, remboursement) sont dans `tests/test_saga.py`, ceux de l'envoi à Kafka dans `tests/test_events.py`, ceux de la migration dans `tests/test_migration.py`.
+Les tests de la saga (réponses perdues, remboursement) sont dans `tests/test_saga.py`, ceux de l'envoi à Kafka dans `tests/test_events.py`, ceux de la migration dans `tests/test_migration.py`. Ceux du Lab 9 : `tests/test_security.py` (JWT), `tests/test_mtls.py` et `tests/test_oauth.py`.
 
 La collection Postman est disponible dans `postman/payments.postman_collection.json`.

@@ -6,7 +6,9 @@ from fastapi.testclient import TestClient
 import httpx
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from keys import OWNER_AND_ADMIN, VERIFIER
 from main import create_app
 
 
@@ -31,6 +33,7 @@ def make_client(
     patch_status: int = 200,
     orders_down: bool = False,
     publisher=None,
+    headers: dict = OWNER_AND_ADMIN,
 ) -> TestClient:
     """Create a TestClient with a mock Orders service and a fake RabbitMQ publisher."""
 
@@ -67,8 +70,9 @@ def make_client(
         http_transport=httpx.MockTransport(upstream),
         shipment_publisher=publisher if publisher is not None else FakePublisher(),
         publish_events=False,
+        token_verifier=VERIFIER,
     )
-    return TestClient(app)
+    return TestClient(app, headers=headers)
 
 
 class FakePublisher:

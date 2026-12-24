@@ -293,11 +293,19 @@ Structure d'erreur commune :
 {"message":"Description lisible"}
 ```
 
+Depuis le Lab 9, tous les endpoints demandent `Authorization: Bearer <JWT>`, sauf
+`/` et `/health`. `401` : jeton absent, invalide ou expire ; `403` : droits
+insuffisants. Le remboursement demande le certificat TLS d'Orders, pas un JWT.
+
 ### `GET /api/payments`
+
+Reserve au role `ADMIN` ou au scope `payments:read`.
 
 Success `200` : tableau de Payment.
 
 ### `GET /api/payments/order/{orderId}`
+
+Reserve au client qui a paye, au role `ADMIN` ou au scope `payments:read`.
 
 Success `200` :
 
@@ -315,6 +323,8 @@ Success `200` :
 Error `404` : `No payment found for order {orderId}`.
 
 ### `POST /api/payments`
+
+Reserve au client proprietaire de la commande (`sub` du JWT = `userId` de la commande).
 
 Request :
 
@@ -338,6 +348,9 @@ Errors : `400` champ requis ; `404` commande absente ; `409` deja payee ou en do
 ### `POST /api/payments/order/{orderId}/refund` (Lab 8)
 
 Rembourse le paiement d'une commande `CANCELLED`. Aucun corps. Idempotent.
+
+Depuis le Lab 9 : seulement sur `https://localhost:8445` (mTLS), avec le certificat
+client `orders`. Sur le port 8085, la reponse est toujours `403`.
 
 Success `200` : Payment avec `"status":"REFUNDED"`.
 

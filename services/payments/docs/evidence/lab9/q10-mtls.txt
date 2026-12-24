@@ -1,0 +1,80 @@
+# Q10 - Orders -> Payments over mTLS, in Kubernetes (k3s v1.34.1), 24/12/2026
+# The commands run in a Pod of the cluster that holds the certificates of tools/generate_certs.py.
+
+# Preparation: user-1 pays order 0f2e0772-b161-4815-a0f9-7b9fc03b5f78, then cancels it in Orders.
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:41:49Z"}
+order status: CANCELLED
+
+=== b. No client certificate ===
+# Shipping without a certificate
+$ curl -X POST --cacert ca.crt https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+
+curl: (56) Recv failure: Connection reset by peer
+-> HTTP 000
+
+=== c. Untrusted client certificate ===
+# certificate that says "orders", signed by another CA
+$ curl -X POST --cacert ca.crt --cert untrusted-orders.crt --key untrusted-orders.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+curl: (56) Recv failure: Connection reset by peer
+
+-> HTTP 000
+
+=== Trusted certificate, but not the one of Orders ===
+# compromised Shipping, with its own valid certificate
+$ curl -X POST --cacert ca.crt --cert shipping.crt --key shipping.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+{"message":"Only the Orders service may refund a payment"}
+-> HTTP 403
+
+# The payment has not moved:
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:41:49Z"}
+
+=== a. Valid and trusted client certificate ===
+# Orders
+$ curl -X POST --cacert ca.crt --cert orders.crt --key orders.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-24T11:41:49Z"}
+-> HTTP 200
+
+# Orders asks again: same answer, refunded once
+$ curl -X POST --cacert ca.crt --cert orders.crt --key orders.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-24T11:41:49Z"}
+-> HTTP 200
+
+=== The client verifies the server too ===
+# without the internal CA
+$ curl --cert orders.crt --key orders.key https://payments-mtls:8445/health
+curl: (60) SSL certificate problem: self-signed certificate in certificate chain
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+
+-> HTTP 000
+
+=== Encryption ===
+$ curl -v --cacert ca.crt --cert orders.crt --key orders.key https://payments-mtls:8445/health
+* TLSv1.3 (IN), TLS handshake, Request CERT (13):
+* TLSv1.3 (OUT), TLS handshake, Certificate (11):
+* TLSv1.3 (OUT), TLS handshake, CERT verify (15):
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / x25519 / id-ecPublicKey
+*  subject: CN=payments
+*  subjectAltName: host "payments-mtls" matched cert's "payments-mtls"
+*  issuer: CN=MSOA internal CA
+*  SSL certificate verify ok.
+> GET /health HTTP/1.1
+{"status":"UP"}< HTTP/1.1 200 OK
+
+=== Why, seen by Payments ===
+# The client only sees a closed connection. The reasons are in the log of the server,
+# with PYTHONASYNCIODEBUG=1 and LOG_LEVEL=DEBUG (only for this test):
+$ kubectl logs deploy/payments-mtls
+ssl.SSLError: [SSL: PEER_DID_NOT_RETURN_A_CERTIFICATE] peer did not return a certificate (_ssl.c:1011)
+ssl.SSLError: [SSL: PEER_DID_NOT_RETURN_A_CERTIFICATE] peer did not return a certificate (_ssl.c:1011)
+ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)
+ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)
+2026-12-24 11:41:54,272 WARNING security Refund refused to shipping
+INFO:     10.42.0.21:41652 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 403 Forbidden
+INFO:     10.42.0.21:41654 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 200 OK
+INFO:     10.42.0.21:41660 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 200 OK
+ssl.SSLError: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1011)
+ssl.SSLError: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1011)

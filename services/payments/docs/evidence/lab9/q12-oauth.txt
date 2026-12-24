@@ -1,0 +1,51 @@
+# Q12 - OAuth 2.0 client credentials for the external accountant, 24/12/2026
+# Authorization server: tools/dev_auth.py. Resource server: Payments 3.0 in Kubernetes.
+
+=== 1. The client asks for a token ===
+# wrong secret
+$ curl -u accounting-partner:wrong -d grant_type=client_credentials http://127.0.0.1:8091/api/auth/oauth/token
+{"error":"invalid_client"}
+-> HTTP 401
+
+# a scope it was never given
+$ curl -u accounting-partner:$SECRET -d grant_type=client_credentials -d scope='payments:read payments:write' http://127.0.0.1:8091/api/auth/oauth/token
+{"error":"invalid_scope"}
+-> HTTP 400
+
+# correct credentials (signature hidden)
+$ curl -u accounting-partner:$SECRET -d grant_type=client_credentials http://127.0.0.1:8091/api/auth/oauth/token
+{"access_token": "eyJhbGciOiJS...", "token_type": "Bearer", "expires_in": 900, "scope": "payments:read"}
+claims: {"iss":"msoa-auth","aud":"msoa-api","sub":"accounting-partner","iat":1798112221,"exp":1798113121,"jti":"cf22576f-2b44-40a7-b8a6-94f38cb50b87","scope":"payments:read"}
+
+=== 2. Authorized: read ===
+# all the payments
+$ curl -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:18085/api/payments
+[{"id":"payment-549d932b","orderId":"e56a2155-5c17-4d56-b3b3-1a4373b552e0","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-24T11:36:41Z"},{"id":"payment-ca4adbf9","orderId":"20cacde3-33b5-4a05-b9d3-a63bd5bdbf6e","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:35:17Z"}]
+-> HTTP 200
+
+# one payment
+$ curl -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:18085/api/payments/order/e56a2155-5c17-4d56-b3b3-1a4373b552e0
+{"id":"payment-549d932b","orderId":"e56a2155-5c17-4d56-b3b3-1a4373b552e0","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-24T11:36:41Z"}
+-> HTTP 200
+
+=== 3. Refused: everything else ===
+# create a payment
+$ curl -X POST -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:18085/api/payments -d '{"orderId":"7428971c-7b3a-499b-9ad9-626bf827807c","method":"CARD"}'
+{"message":"Users of the shop only"}
+-> HTTP 403
+
+# refund
+$ curl -X POST -H 'Authorization: Bearer $TOKEN' http://127.0.0.1:18085/api/payments/order/e56a2155-5c17-4d56-b3b3-1a4373b552e0/refund
+{"message":"Only the Orders service may refund a payment"}
+-> HTTP 403
+
+# the partner of Inventory (scopes stock:read stock:write) reads the payments
+$ curl -H 'Authorization: Bearer $INVENTORY_PARTNER' http://127.0.0.1:18085/api/payments
+{"message":"Administrators or the scope payments:read only"}
+-> HTTP 403
+
+# token of the accountant, expired
+$ curl -H 'Authorization: Bearer $EXPIRED' http://127.0.0.1:18085/api/payments
+{"message":"Token has expired"}
+-> HTTP 401
+

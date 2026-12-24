@@ -17,7 +17,8 @@ from pathlib import Path
 import psycopg
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+SERVICE = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SERVICE), str(SERVICE / "tools"), str(SERVICE / "tests")]
 
 from database import DEFAULT_DATABASE_URL
 

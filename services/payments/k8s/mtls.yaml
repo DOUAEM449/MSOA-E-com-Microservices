@@ -1,0 +1,102 @@
+# Lab 9 - Q9: Payments over mTLS, for the refunds asked by Orders (Taha)
+# Same image as deployment.yaml, started with mtls_server.py. It is a separate
+# Deployment so that internal calls do not count in the CPU of the HPA.
+#
+# Certificates (tools/generate_certs.py), in a Secret that is not committed:
+#   kubectl create secret generic payments-tls \
+#     --from-file=tls.crt=certs/payments.crt --from-file=tls.key=certs/payments.key \
+#     --from-file=ca.crt=certs/ca.crt
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-mtls
+  labels:
+    app: payments-mtls
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: payments-mtls             # not app=payments: port 8085 never reaches these Pods
+  template:
+    metadata:
+      labels:
+        app: payments-mtls
+    spec:
+      containers:
+        - name: payments
+          image: tahakachmar/payments-service:3.0
+          imagePullPolicy: IfNotPresent
+          command: ["python", "mtls_server.py"]
+          ports:
+            - name: https
+              containerPort: 8445
+          env:
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: payments-db
+                  key: password
+            - name: DATABASE_URL
+              value: postgresql://payments:$(DB_PASSWORD)@payments-db:5432/payments
+            - name: ORDERS_URL
+              value: http://orders:8084
+            - name: RABBITMQ_URL
+              value: amqp://guest:guest@rabbitmq:5672/%2F
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: kafka:9092
+            - name: KAFKA_TOPIC
+              value: ecommerce-events
+            - name: JWT_PUBLIC_KEY_FILE
+              value: /etc/payments/jwt/jwt_public.pem
+            - name: TLS_CERT_FILE
+              value: /etc/payments/tls/tls.crt
+            - name: TLS_KEY_FILE
+              value: /etc/payments/tls/tls.key
+            - name: TLS_CA_FILE      # who may connect: only certificates signed by this CA
+              value: /etc/payments/tls/ca.crt
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits:   { cpu: 500m, memory: 256Mi }
+          # TCP and not HTTP: the kubelet has no client certificate, so /health
+          # would be refused like any other call.
+          startupProbe:              # see deployment.yaml
+            tcpSocket:
+              port: 8445
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            tcpSocket:
+              port: 8445
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8445
+            periodSeconds: 10
+          volumeMounts:
+            - name: jwt-public-key
+              mountPath: /etc/payments/jwt
+              readOnly: true
+            - name: tls
+              mountPath: /etc/payments/tls
+              readOnly: true
+      volumes:
+        - name: jwt-public-key
+          configMap:
+            name: jwt-public-key
+        - name: tls
+          secret:
+            secretName: payments-tls
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments-mtls                # Orders calls https://payments-mtls:8445
+  labels:
+    app: payments-mtls
+spec:
+  type: ClusterIP                    # never exposed outside, never behind the gateway
+  selector:
+    app: payments-mtls
+  ports:
+    - port: 8445
+      targetPort: 8445

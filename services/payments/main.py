@@ -8,7 +8,7 @@ import httpx
 import psycopg
 import uvicorn
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -20,6 +20,15 @@ from schemas import PaymentCreate
 from messaging import ShipmentRequestPublisher
 import payments_service
 from events import OutboxRelay
+from security import (
+    Caller,
+    TokenVerifier,
+    current_caller,
+    forbidden,
+    orders_service,
+    reader_of_all_payments,
+    shop_user,
+)
 
 
 logging.basicConfig(
@@ -53,6 +62,7 @@ def create_app(
     http_transport: Optional[httpx.AsyncBaseTransport] = None,
     shipment_publisher: Optional[ShipmentRequestPublisher] = None,
     publish_events: bool = True,
+    token_verifier: Optional[TokenVerifier] = None,
 ) -> FastAPI:
 
     resolved_database_url = database_url or configured_database_url()
@@ -64,6 +74,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
+
+        # Lab 9: the public key of Auth, read once.
+        application.state.token_verifier = token_verifier or TokenVerifier.from_file()
 
         # Fails if PostgreSQL stays unreachable: Docker then restarts the service.
         application.state.pool = await asyncio.to_thread(
@@ -103,7 +116,7 @@ def create_app(
     application = FastAPI(
         title="Payments Service",
         description="Processes payments for customer orders.",
-        version="2.0.0",
+        version="3.0.0",
         lifespan=lifespan,
     )
 
@@ -215,14 +228,21 @@ def create_app(
     async def health() -> dict:
         return {"status": "UP"}
 
+    # Lab 9: every route below names who may call it.
     @application.get("/api/payments")
-    def list_payments() -> list:
+    def list_payments(_caller: Caller = Depends(reader_of_all_payments)) -> list:
         return payments_service.list_payments(application.state.pool)
 
     @application.get("/api/payments/order/{order_id}")
-    def get_payment_by_order(order_id: str):
+    def get_payment_by_order(
+        order_id: str,
+        caller: Caller = Depends(current_caller),
+    ):
 
-        payment = payments_service.get_payment_by_order(
+        if not (caller.reads_all_payments or caller.is_user):
+            raise forbidden("This token does not give access to payments")
+
+        payment, owner_id = payments_service.get_payment_and_owner(
             application.state.pool,
             order_id,
         )
@@ -237,10 +257,16 @@ def create_app(
                 },
             )
 
+        if not caller.reads_all_payments and caller.subject != owner_id:
+            raise forbidden("This payment belongs to another customer")
+
         return payment
 
     @application.post("/api/payments", status_code=201)
-    async def create_payment(body: PaymentCreate) -> dict:
+    async def create_payment(
+        body: PaymentCreate,
+        caller: Caller = Depends(shop_user),
+    ) -> dict:
 
         if not body.orderId or not body.orderId.strip():
             return JSONResponse(
@@ -260,6 +286,7 @@ def create_app(
             application.state.orders_url,
             body.orderId.strip(),
             body.method.strip(),
+            caller.subject,
             application.state.shipment_publisher,
         )
 
@@ -273,7 +300,10 @@ def create_app(
 
         return payment
 
-    @application.post("/api/payments/order/{order_id}/refund")
+    @application.post(
+        "/api/payments/order/{order_id}/refund",
+        dependencies=[Depends(orders_service)],
+    )
     async def refund_payment(order_id: str) -> dict:
 
         payment, error = await payments_service.refund_payment(

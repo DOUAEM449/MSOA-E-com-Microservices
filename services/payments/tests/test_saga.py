@@ -15,7 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import payments_service
+from keys import OWNER_AND_ADMIN, VERIFIER
 from main import create_app
+from security import orders_service
 from test_payments import ORDER_PENDING, FakePublisher
 
 ORDERS_URL = "http://orders.test"
@@ -73,8 +75,12 @@ def client(db_url: str, orders, publisher):
         http_transport=httpx.MockTransport(orders),
         shipment_publisher=publisher,
         publish_events=False,  # the events stay in payments_outbox
+        token_verifier=VERIFIER,
     )
-    with TestClient(app) as test_client:
+    # These tests are about the refund itself, not about the certificate of the
+    # caller (see test_mtls.py).
+    app.dependency_overrides[orders_service] = lambda: None
+    with TestClient(app, headers=OWNER_AND_ADMIN) as test_client:
         yield test_client
 
 
@@ -303,7 +309,9 @@ def test_payments_survive_a_restart(db_url, orders):
                 http_transport=httpx.MockTransport(orders),
                 shipment_publisher=FakePublisher(),
                 publish_events=False,
-            )
+                token_verifier=VERIFIER,
+            ),
+            headers=OWNER_AND_ADMIN,
         )
 
     with new_client() as first:

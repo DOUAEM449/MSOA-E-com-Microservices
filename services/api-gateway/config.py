@@ -24,10 +24,11 @@ DEFAULT_SERVICES: Dict[str, str] = {
     "payments-service": "http://127.0.0.1:8085",
     "shipping-service": "http://127.0.0.1:8086",
     "events-analytics-service": "http://127.0.0.1:8087",
+    "dashboard-service": "http://127.0.0.1:8088",
 }
 
-# The professor's Analytics service (Problem 3) has no fixed port yet:
-# it is only added when ANALYTICS_SERVICE_URL is set.
+# HTTP activity (Problem 3): resolved from the Registry like the others. In the
+# static table it is only added when ANALYTICS_SERVICE_URL is set.
 OPTIONAL_SERVICES = ("analytics-service",)
 
 

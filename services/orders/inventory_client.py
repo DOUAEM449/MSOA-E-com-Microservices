@@ -28,8 +28,8 @@ Items = List[Dict[str, int]]
 
 class InventoryGateway(Protocol):
     async def ensure_available(self, items: Items) -> None: ...
-    async def reserve(self, items: Items) -> None: ...
-    async def release(self, items: Items) -> None: ...
+    async def reserve(self, items: Items, order_id: str = "") -> None: ...
+    async def release(self, items: Items, order_id: str = "") -> None: ...
     async def close(self) -> None: ...
 
 
@@ -44,11 +44,11 @@ class RestInventoryGateway:
         # The atomic reservation already checks the stock.
         return None
 
-    async def reserve(self, items: Items) -> None:
-        await _reserve_inventory(self._client, self._base_url, items)
+    async def reserve(self, items: Items, order_id: str = "") -> None:
+        await _reserve_inventory(self._client, self._base_url, items, order_id)
 
-    async def release(self, items: Items) -> None:
-        await _release_inventory(self._client, self._base_url, items)
+    async def release(self, items: Items, order_id: str = "") -> None:
+        await _release_inventory(self._client, self._base_url, items, order_id)
 
     async def close(self) -> None:
         return None  # the shared httpx client is closed by the app
@@ -78,8 +78,8 @@ def _to_http_error(error: grpc.aio.AioRpcError, operation: str) -> HTTPException
     return HTTPException(status_code=502, detail="The inventory service returned an error.")
 
 
-def _stock_request(items: Items) -> inventory_pb2.StockRequest:
-    return inventory_pb2.StockRequest(items=[
+def _stock_request(items: Items, order_id: str = "") -> inventory_pb2.StockRequest:
+    return inventory_pb2.StockRequest(orderId=order_id, items=[
         inventory_pb2.StockItem(productId=str(item["productId"]), quantity=item["quantity"])
         for item in items
     ])
@@ -121,16 +121,16 @@ class GrpcInventoryGateway:
                     ),
                 )
 
-    async def reserve(self, items: Items) -> None:
+    async def reserve(self, items: Items, order_id: str = "") -> None:
         # Modifies stock: never retried automatically.
         try:
-            await self._stub.ReserveStock(_stock_request(items), timeout=self._timeout)
+            await self._stub.ReserveStock(_stock_request(items, order_id), timeout=self._timeout)
         except grpc.aio.AioRpcError as error:
             raise _to_http_error(error, "ReserveStock")
 
-    async def release(self, items: Items) -> None:
+    async def release(self, items: Items, order_id: str = "") -> None:
         try:
-            await self._stub.ReleaseStock(_stock_request(items), timeout=self._timeout)
+            await self._stub.ReleaseStock(_stock_request(items, order_id), timeout=self._timeout)
         except grpc.aio.AioRpcError as error:
             raise _to_http_error(error, "ReleaseStock")
 

@@ -390,33 +390,38 @@ Aucune requête ne doit être transmise à un service non enregistré.
 Résultat observé au démarrage : `GET /registry/services` renvoie `{}` et `GET /products` renvoie
 `503 {"error":"catalog-service is not registered"}`. [Capture 5b](lab5-evidence/amal/5b-catalog-unregistered.png).
 
-5c. Enregistrement et vérification de Catalog sur le port 8082
+**5c. Enregistrement et vérification de Catalog sur le port 8082**
 
-Nous enregistrons le service Catalog dans le Registry avec le nom logique catalog-service et l'adresse http://127.0.0.1:8082.
+Nous avons enregistré le service Catalog dans le Registry sous le nom logique `catalog-service`, avec l'adresse `http://127.0.0.1:8082`.
 
-Nous vérifions ensuite l'enregistrement avec GET /registry/services, puis nous envoyons une requête à Catalog à travers la Gateway.
+Nous avons vérifié son enregistrement à l'aide de `GET /registry/services`, puis testé l'accès direct au service et à travers l'API Gateway.
 
 Résultat observé : le POST et la consultation du registre renvoient HTTP 200. La consultation
 confirme le port 8082 et `GET /products` via la Gateway renvoie HTTP 200 avec la même liste qu'en
 accès direct. [Capture 5c](lab5-evidence/amal/5c-catalog-8082.png).
 
-5d. Déplacement de Catalog vers le port 9192
+**5d. Déplacement de Catalog vers le port 9192**
 
-Nous relançons le service Catalog sur le port 9192, puis nous mettons à jour son adresse dans le Registry avec une nouvelle requête POST /registry/register.
+Nous avons arrêté Catalog sur le port 8082 et redémarré le même service sur le port 9192.
 
-La nouvelle adresse enregistrée est http://127.0.0.1:9192.
+Ensuite, nous avons mis à jour son adresse dans le Registry à l'aide de `POST /registry/register`.
 
-L'ancienne adresse ne doit plus être utilisée par la Gateway après la mise à jour du Registry.
+La vérification de `GET /registry/services` a confirmé que `catalog-service` était désormais associé à `http://127.0.0.1:9192`.
 
 Résultat observé avant le réenregistrement : Catalog répond HTTP 200 en direct sur 9192.
 Le registre conserve le port 8082 et `GET /products` via la Gateway renvoie
 `502 {"error":"catalog-service is unreachable"}`. [Capture 5d](lab5-evidence/amal/5d-catalog-stale-address.png).
 
-5e. Vérification de la découverte dynamique
+**5e. Vérification de la découverte dynamique**
 
-Après la mise à jour du Registry, nous envoyons à nouveau la même requête à travers l'API Gateway.
+Sans modifier le code de routage de la Gateway ni le frontend, nous avons envoyé une requête `GET /products` à travers la Gateway.
 
-La Gateway doit récupérer la nouvelle adresse de Catalog et transmettre la requête vers le port 9192, sans modification du frontend ni des règles de routage.
+Résultats observés :
+
+- La Gateway a retourné HTTP 200 OK avec les données produits.
+- Les logs du service Catalog sur le port 9192 ont confirmé la réception de `GET /products` avec HTTP 200 OK.
+
+Après ce test, nous avons rétabli l'adresse initiale `http://127.0.0.1:8082` dans le Registry.
 
 Résultat observé : le POST remplace l'adresse enregistrée par celle du port 9192.
 La même requête `GET /products` renvoie HTTP 200 et la même liste qu'en accès direct sur 9192.

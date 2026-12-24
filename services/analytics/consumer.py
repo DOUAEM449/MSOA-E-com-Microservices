@@ -2,8 +2,8 @@
 import logging
 import os
 import threading
-import time
 
+import psycopg
 from confluent_kafka import Consumer, KafkaException, TopicPartition, OFFSET_BEGINNING
 
 from database import save_event
@@ -20,6 +20,30 @@ GROUP_ID = "analytics-service"
 _stop_event = threading.Event()
 _replay_event = threading.Event()
 _consumer_thread = None
+
+
+def _process(msg):
+    """Save one message. Return False if it must be retried."""
+    try:
+        event = json.loads(msg.value().decode("utf-8"))
+
+        if save_event(event):
+            logger.info(
+                "Event saved: %s | %s",
+                event["eventType"],
+                event["eventId"]
+            )
+        else:
+            logger.info("Duplicate ignored: %s", event["eventId"])
+
+    except (ValueError, KeyError, TypeError, psycopg.DataError) as exc:
+        logger.error("Invalid event skipped: %s", exc)
+
+    except Exception:
+        logger.exception("Event not saved, will retry")
+        return False
+
+    return True
 
 
 def consume_events():
@@ -59,31 +83,13 @@ def consume_events():
                     logger.info("Replay started from earliest offsets")
                     continue
 
-            try:
-                event = json.loads(msg.value().decode("utf-8"))
-                inserted = save_event(event)
-
-                if inserted:
-                    logger.info(
-                        "Event saved: %s | %s",
-                        event["eventType"],
-                        event["eventId"]
-                    )
-                else:
-                    logger.info(
-                        "Duplicate ignored: %s",
-                        event["eventId"]
-                    )
-
-                consumer.commit(message=msg, asynchronous=False)
-
-            except (ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
-                logger.error("Invalid event: %s", exc)
-                consumer.commit(message=msg, asynchronous=False)
-
-            except Exception:
-                logger.exception("Event processing failed")
-                time.sleep(1)
+            # Commit only once the event is saved. While the database is down, the
+            # same event is retried: going to the next one would lose it.
+            while not _stop_event.is_set():
+                if _process(msg):
+                    consumer.commit(message=msg, asynchronous=False)
+                    break
+                _stop_event.wait(1)
 
     except KafkaException:
         logger.exception("Kafka consumer error")

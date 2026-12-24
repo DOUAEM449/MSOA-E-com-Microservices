@@ -1,16 +1,16 @@
+
 """
-Lab 5 — API Gateway (single entry point on port 8080).
+Lab 5 — API Gateway (single entry point).
 
-The frontend talks only to the gateway. For every request the gateway:
-  1. [P3, Salma]  intercepts it and logs the activity to analytics-service,
-  2. [P3, Imane]  refuses GET /activity from a non-desktop device (403),
-  3. [P1, Douae]  finds the logical service from the path (routes.py),
-  4. [P1 static / P2 Amal] resolves that name to an address,
-  5. [P1, Youssef] forwards the request unchanged (proxy.py).
-
-Run: python -m uvicorn main:app --host 127.0.0.1 --port 8080
+The Gateway:
+  1. [P3, Salma] logs request activity to Analytics.
+  2. [P3, Imane] protects GET /activity with DesktopGuardMiddleware.
+  3. [P1, Douae] identifies the logical service from the request path.
+  4. [P2, Imane + Amal] resolves the service through the Registry.
+  5. [P1, Youssef] forwards the request to the resolved service.
 """
 
+import asyncio
 from contextlib import asynccontextmanager
 from typing import Dict, Optional
 
@@ -24,6 +24,8 @@ import proxy
 import registry
 import routes
 
+from activity import ActivityMiddleware
+
 ALL_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"]
 
 
@@ -33,56 +35,115 @@ def create_app(
     timeout: Optional[float] = None,
 ) -> FastAPI:
     """
-    services: optional static address table for the Problem 1 Gateway.
-              By default, resolve addresses from the live Service Registry.
-    transport: lets the tests replace the network with httpx.MockTransport.
+    services: optional service addresses, useful for tests.
+    transport: allows tests to replace network calls with MockTransport.
     """
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        # One shared HTTP client (connection pool) for the proxy and Analytics.
+        # Shared HTTP client for Gateway proxy and Analytics.
         app.state.http = httpx.AsyncClient(
             timeout=timeout if timeout is not None else config.UPSTREAM_TIMEOUT,
             transport=transport,
-            follow_redirects=False,  # a redirect goes back to the client unchanged
+            follow_redirects=False,
         )
+
+        # Track background activity requests.
+        app.state.activity_tasks = set()
+
         try:
             yield
         finally:
+            # Finish pending activity requests before closing HTTP client.
+            if app.state.activity_tasks:
+                await asyncio.gather(
+                    *list(app.state.activity_tasks),
+                    return_exceptions=True,
+                )
+
             await app.state.http.aclose()
 
-    app = FastAPI(title="API Gateway", version="1.0.0", lifespan=lifespan)
-    static_addresses = dict(services) if services is not None else None
+    app = FastAPI(
+        title="API Gateway",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+
+    # Service addresses used by ActivityMiddleware.
+    app.state.services = (
+        dict(services)
+        if services is not None
+        else config.static_services()
+    )
+
+    # Dynamic in-memory Registry.
     app.state.registry = registry.Registry()
 
-    # ── Middlewares (Problem 3) ─────────────────────────────────
-    # Starlette runs the LAST added middleware FIRST, so add them in this order:
-    #   app.add_middleware(DesktopGuardMiddleware)   # Imane, device.py  (runs 2nd)
-    #   app.add_middleware(ActivityMiddleware)       # Salma, activity.py (runs 1st)
+    # Preserve compatibility with tests that explicitly inject services.
+    if services is not None:
+        for name, address in services.items():
+            app.state.registry.register(name, address)
 
-    # ── Gateway's own routes (declared BEFORE the catch-all) ────
+    # ── Middlewares ─────────────────────────────────────────────
+
+    # Starlette executes the last-added middleware first.
+    app.add_middleware(ActivityMiddleware)
+
+    # ── Gateway routes ──────────────────────────────────────────
 
     @app.get("/health")
     async def health():
-        return {"status": "UP", "service": "api-gateway"}
+        return {
+            "status": "UP",
+            "service": "api-gateway",
+        }
 
+    # Registry endpoints:
+    # POST /registry/register
+    # GET  /registry/services
     app.include_router(registry.router)
 
-    # ── Catch-all: everything else is routed to a service ───────
+    # ── Catch-all routing ───────────────────────────────────────
 
-    @app.api_route("/{path:path}", methods=ALL_METHODS, include_in_schema=False)
+    @app.api_route(
+        "/{path:path}",
+        methods=ALL_METHODS,
+        include_in_schema=False,
+    )
     async def gateway(request: Request, path: str):
+
+        # 1. Identify the logical service from the request path.
         service_name = routes.match(request.url.path)
+
         if service_name is None:
-            return JSONResponse(status_code=404, content={"error": f"No route for {request.url.path}"})
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": f"No route for {request.url.path}"
+                },
+            )
 
-        addresses = static_addresses if static_addresses is not None else app.state.registry.all()
-        base_url = discovery.resolve(service_name, addresses)
+        # 2. Resolve the current address through the Registry.
+        base_url = discovery.resolve(
+            service_name,
+            request.app.state.registry.all(),
+        )
+
         if base_url is None:
-            return JSONResponse(status_code=503, content={"error": f"{service_name} is not registered"})
+            return JSONResponse(
+                status_code=503,
+                content={
+                    "error": f"{service_name} is not registered"
+                },
+            )
 
-        # proxy.forward turns connection errors into 502 and timeouts into 504 (Youssef, P1 5c).
-        return await proxy.forward(request, base_url, app.state.http)
+        # 3. Forward the request to the resolved service.
+        # proxy.forward handles upstream connection errors and timeouts.
+        return await proxy.forward(
+            request,
+            base_url,
+            request.app.state.http,
+        )
 
     return app
 

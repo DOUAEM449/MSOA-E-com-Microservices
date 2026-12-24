@@ -114,6 +114,8 @@ python migrate_sqlite_to_postgres.py
 | Articles | 5 | 5 |
 | Somme des totaux | 33994.0 | 33994.0 |
 
+Ces chiffres viennent de la base de mon PC : la commande de départ et deux commandes créées pendant les labs. Le fichier `orders.db` du dépôt contient seulement la commande de départ : le script affiche alors 1 commande, 1 article, total 199.0.
+
 | Décision | Pourquoi |
 |---|---|
 | Un script Python, pas un export SQL | Les types changent : il faut convertir les valeurs. |

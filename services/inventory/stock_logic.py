@@ -192,3 +192,23 @@ def release(quantities: Dict[int, int], order_id: str = "") -> None:
             quantities = {r["product_id"]: r["quantity"] for r in rows}
 
         _apply(conn, quantities, +1, check)
+
+
+def list_stock() -> list:
+    with database.get_connection() as conn:
+        rows = conn.execute(
+            "SELECT product_id, quantity FROM stock ORDER BY product_id"
+        ).fetchall()
+    return [{"productId": r["product_id"], "stock": r["quantity"]} for r in rows]
+
+
+def set_quantity(product_id: int, quantity: int) -> None:
+    """Replace the quantity of an existing product."""
+    with database.get_connection() as conn:
+        row = conn.execute(
+            "UPDATE stock SET quantity = %s, updated_at = CURRENT_TIMESTAMP "
+            "WHERE product_id = %s RETURNING product_id",
+            (quantity, product_id),
+        ).fetchone()
+    if row is None:
+        raise ProductNotFound(f"Product {product_id} not found")

@@ -116,7 +116,7 @@ def test_empty_items_rejected(stub):
     assert error.value.code() == grpc.StatusCode.INVALID_ARGUMENT
 
 
-def test_rest_and_grpc_share_the_same_stock(stub, monkeypatch):
+def test_rest_and_grpc_share_the_same_stock(stub, monkeypatch, make_token):
     from fastapi.testclient import TestClient
     import main
 
@@ -130,6 +130,7 @@ def test_rest_and_grpc_share_the_same_stock(stub, monkeypatch):
 
         response = rest.post(
             "/api/inventory/release",
+            headers={"Authorization": f"Bearer {make_token(role='ADMIN')}"},
             json={"items": [{"productId": 3, "quantity": 3}]}
         )
         assert response.status_code == 200

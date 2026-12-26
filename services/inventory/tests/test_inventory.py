@@ -4,10 +4,11 @@ from main import app
 
 
 @pytest.fixture
-def client(postgres_test_db, monkeypatch):
+def client(postgres_test_db, monkeypatch, make_token):
     monkeypatch.setenv("INVENTORY_GRPC_ENABLED", "0")
 
     with TestClient(app) as test_client:
+        test_client.headers["Authorization"] = f"Bearer {make_token(role='ADMIN')}"
         yield test_client
 
 

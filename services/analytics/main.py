@@ -1,4 +1,5 @@
-﻿import logging
+﻿
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -6,6 +7,7 @@ from fastapi import FastAPI
 from database import init_db
 from consumer import start_consumer, stop_consumer
 from routes import router
+from activity_routes import router as activity_router
 
 logging.basicConfig(level=logging.INFO)
 
@@ -25,16 +27,23 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Analytics Service",
     version="1.0.0",
-    description="Kafka-based e-commerce analytics service",
+    description="Kafka-based e-commerce analytics service with HTTP activity tracking",
     lifespan=lifespan
 )
 
+# Lab 4: Kafka analytics routes
 app.include_router(router)
+
+# Lab 5: HTTP activity routes
+app.include_router(activity_router)
 
 
 @app.get("/")
 def home():
-    return {"service": "Analytics Service", "status": "UP"}
+    return {
+        "service": "Analytics Service",
+        "status": "UP"
+    }
 
 
 @app.get("/health")

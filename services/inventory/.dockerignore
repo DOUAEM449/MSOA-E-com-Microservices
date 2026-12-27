@@ -1,19 +1,30 @@
-# Local virtualenv: Windows binaries, useless (and huge) in a Linux image
+@'
+# Python virtual environments
 .venv/
 venv/
-# Python caches
+
+# Python cache
 __pycache__/
 *.py[cod]
 .pytest_cache/
+.mypy_cache/
+
+# Tests and generated reports
+tests/
 .coverage
 htmlcov/
-# Tests, API collections and evidence are not needed at runtime
-tests/
+
+# Local tools and evidence
 postman/
 evidence/
-# Local SQLite data: the container creates its own from db/schema.sql + db/seed.sql
+
+# Local SQLite database files
 db/*.db
 db/*.db-journal
-# Secrets and VCS
+db/*.db-shm
+db/*.db-wal
+
+# Secrets and version control
 .env
 .git/
+'@ | Set-Content -Encoding utf8 services/inventory/.dockerignore

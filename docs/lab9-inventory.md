@@ -13,16 +13,16 @@ Le pic (vente flash) est temporaire et Inventory est sans état (le stock est da
 - Normal : ceil(3 × 20 / 70) = ceil(0,86) = **1**
 - Flash : ceil(3 × 90 / 70) = ceil(3,86) = **4** (entre min 1 et max 6)
 
-**Q2.** `k8s/deployment.yaml` : 3 réplicas, request CPU 200m. `k8s/hpa.yaml` : min 1, max 6, cible 70 %. Charge : `lab9/load.py`. La charge totale est d'environ 3 × 40m = 120m en période normale et 3 × 180m = 540m en vente flash. Avec environ 8 ms de CPU par requête (mesuré hors Kubernetes), cela donne environ 15 et 68 requêtes/s ; à ajuster selon la machine.
+**Q2.** `k8s/deployment.yaml` : 3 réplicas, request CPU 200m. `k8s/hpa.yaml` : min 1, max 6, cible 70 %. Charge : `lab9/load.py`. La charge totale visée est d'environ 3 × 40m = 120m en période normale et 3 × 180m = 540m en vente flash. Sur la machine de test (Docker Desktop), cela correspond à environ 3 et 15 requêtes/s.
 
-**Q3. Observations** (à compléter avec les captures)
+**Q3. Observations**
 
-| Scénario | CPU moyen observé | Réplicas observés | Réplicas théoriques |
+| Scénario | CPU observé | Réplicas observés | Réplicas théoriques |
 |---|---|---|---|
-| Normal (~15 req/s) | | | 1 |
-| Flash (~68 req/s) | | | 4 |
+| Normal (3 req/s) | 39 % (79m sur 1 Pod) | 1 | 1 |
+| Flash (15 req/s) | 168 % avec 1 Pod, puis 65 % avec 4 Pods (523m au total) | 1 → 3 → 4 | 4 |
 
-Un écart est attendu : le calcul suppose une charge totale constante, le HPA tolère ±10 % autour de la cible, et la réduction attend la fenêtre de stabilisation.
+Le HPA aboutit au nombre de réplicas calculé. Le test flash est parti d'un seul Pod, car le HPA avait déjà réduit le déploiement au repos : avec 1 Pod l'utilisation monte à 168 %, puis retombe sous la cible de 70 % avec 4 Pods. La répartition entre les Pods n'est pas parfaitement égale (30m à 217m), car certains venaient de démarrer. Après la charge, le déploiement revient à 1 Pod.
 
 ## 2. JWT
 
@@ -91,7 +91,7 @@ Testé aussi avec de vrais tokens émis par le service Auth : client partenaire 
 | partenaire → réserver | 403 |
 | scope d'un autre partenaire (`payments:read`) | 403 |
 
-## Commandes (PowerShell, dans le dossier du projet)
+## Commandes (PowerShell, dans le dossier d'Inventory)
 
 ### Tests, JWT, mTLS (Docker)
 
@@ -130,9 +130,9 @@ kubectl get hpa inventory -w
 kubectl top pods -l app=inventory
 kubectl describe hpa inventory
 
-# terminal 1 : charge normale puis vente flash
+# terminal 1 : charge normale puis vente flash (attendre le retour à 1 Pod entre les deux)
+docker run --rm -v "${PWD}/lab9:/app/lab9" amalguerdani/inventory-service:lab9 python lab9/load.py --url http://host.docker.internal:30083 --rate 3 --seconds 180
 docker run --rm -v "${PWD}/lab9:/app/lab9" amalguerdani/inventory-service:lab9 python lab9/load.py --url http://host.docker.internal:30083 --rate 15 --seconds 180
-docker run --rm -v "${PWD}/lab9:/app/lab9" amalguerdani/inventory-service:lab9 python lab9/load.py --url http://host.docker.internal:30083 --rate 68 --seconds 300
 ```
 
 ## Intégration avec l'équipe

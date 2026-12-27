@@ -8,11 +8,14 @@ from contextlib import asynccontextmanager
 import psycopg
 
 import database
+import tokens
+from oauth import router as oauth_router
 from routes import router as auth_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    tokens.check_keys()
     database.open_pool()
     try:
         database.initialize_database()
@@ -23,9 +26,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Auth Service",
-    description="Microservice responsible for authentication, registration and session tokens. "
+    description="Microservice responsible for authentication, registration, signed JWTs and OAuth 2.0 clients. "
                 "All errors are returned as {\"message\": \"...\"}.",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -47,6 +50,7 @@ app.add_middleware(
 
 # تسجيل الـ Router
 app.include_router(auth_router)
+app.include_router(oauth_router)
 
 
 # Error schema shared with the other services: always {"message": "..."}

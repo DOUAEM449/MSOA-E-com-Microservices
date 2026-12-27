@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Auth Service",
-    "description": "Microservice responsible for authentication, registration and session tokens. All errors are returned as {\"message\": \"...\"}.",
-    "version": "1.0.0"
+    "description": "Microservice responsible for authentication, registration, signed JWTs and OAuth 2.0 clients. All errors are returned as {\"message\": \"...\"}.",
+    "version": "2.0.0"
   },
   "paths": {
     "/api/auth/register": {
@@ -72,7 +72,7 @@
         "tags": [
           "Authentication"
         ],
-        "summary": "Log in and receive a session token",
+        "summary": "Log in and receive a signed JWT",
         "operationId": "login_api_auth_login_post",
         "requestBody": {
           "content": {
@@ -133,18 +133,9 @@
         "tags": [
           "Authentication"
         ],
-        "summary": "Return the user owning the session token",
+        "summary": "Return the user owning the JWT",
         "operationId": "get_current_user_api_auth_me_get",
         "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "title": "Token"
-            }
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -194,18 +185,9 @@
         "tags": [
           "Authentication"
         ],
-        "summary": "Invalidate the session token (idempotent)",
+        "summary": "Close the session of this JWT (idempotent)",
         "operationId": "logout_api_auth_logout_post",
         "parameters": [
-          {
-            "name": "token",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "title": "Token"
-            }
-          },
           {
             "name": "authorization",
             "in": "header",
@@ -238,6 +220,122 @@
             }
           }
         }
+      }
+    },
+    "/api/auth/users": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "List the accounts (ADMIN only)",
+        "operationId": "list_users_api_auth_users_get",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserResponse"
+                  },
+                  "title": "Response List Users Api Auth Users Get"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/auth/oauth/token": {
+      "post": {
+        "tags": [
+          "OAuth 2.0"
+        ],
+        "summary": "Exchange client credentials for an access token",
+        "operationId": "token_api_auth_oauth_token_post",
+        "requestBody": {
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_token_api_auth_oauth_token_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBasic": []
+          }
+        ]
       }
     },
     "/": {
@@ -276,6 +374,32 @@
   },
   "components": {
     "schemas": {
+      "Body_token_api_auth_oauth_token_post": {
+        "properties": {
+          "grant_type": {
+            "type": "string",
+            "title": "Grant Type",
+            "default": ""
+          },
+          "scope": {
+            "type": "string",
+            "title": "Scope",
+            "default": ""
+          },
+          "client_id": {
+            "type": "string",
+            "title": "Client Id",
+            "default": ""
+          },
+          "client_secret": {
+            "type": "string",
+            "title": "Client Secret",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "Body_token_api_auth_oauth_token_post"
+      },
       "ErrorResponse": {
         "properties": {
           "message": {
@@ -338,9 +462,9 @@
           "token": {
             "type": "string",
             "title": "Token",
-            "description": "Opaque session token, sent back as `Authorization: Bearer <token>`.",
+            "description": "JWT signed with RS256, sent back as `Authorization: Bearer <token>`.",
             "examples": [
-              "token-3f1c2a9e-8b7d-4c1e-9f0a-1234567890ab"
+              "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.<claims>.<signature>"
             ]
           }
         },
@@ -483,6 +607,12 @@
           "type"
         ],
         "title": "ValidationError"
+      }
+    },
+    "securitySchemes": {
+      "HTTPBasic": {
+        "type": "http",
+        "scheme": "basic"
       }
     }
   }

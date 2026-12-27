@@ -3,7 +3,7 @@
 - Port: 8081
 - Owner: Youssef
 - Stack: Python (FastAPI)
-- DB: PostgreSQL 17 (Lab 8), used only by this service. Tables: `users`, `sessions`
+- DB: PostgreSQL 17 (Lab 8), used only by this service. Tables: `users`, `sessions`, `oauth_clients`
 
 ## API contract
 - Full contract (endpoints, headers, request/response schemas, errors): [API_CONTRACT.md](API_CONTRACT.md)
@@ -21,7 +21,6 @@
 | Variable | Default | Use |
 |---|---|---|
 | `AUTH_DATABASE_URL` | `postgresql://auth:auth@127.0.0.1:5437/auth` | Database of the service |
-| `AUTH_SESSION_TTL_HOURS` | `24` | Lifetime of a session |
 | `AUTH_DB_PASSWORD` | `auth` | Password used by `compose.yaml` (local default) |
 
 - `docker compose` commands run from the root of the repository, with a `.env` file (copy `.env.example`).
@@ -33,6 +32,19 @@
 - Import an old SQLite file: `python migrate_sqlite_to_postgres.py --sqlite db/auth.db`
 - `GET /health` answers `200` when the database answers, `503` otherwise.
 
+## Tokens (Lab 9)
+| Variable | Default | Use |
+|---|---|---|
+| `JWT_PRIVATE_KEY_FILE` | required | Signs the JWTs. Only Auth has it. |
+| `JWT_PUBLIC_KEY_FILE` | required | Verifies the JWTs. Can be given to every service. |
+| `AUTH_JWT_TTL_MINUTES` | `30` | Lifetime of a user JWT and of its session |
+
+- `bash services/auth/make_secrets.sh` (once, from the root of the repository, in Git Bash) creates the keys and the mTLS certificates in `secrets/` (ignored by git).
+- Another FastAPI service validates our tokens by copying [`jwt_guard.py`](jwt_guard.py) and setting `JWT_PUBLIC_KEY_FILE`.
+- Register an external partner: `python create_oauth_client.py stock-partner "Stock partner" inventory:read`
+- There is no default ADMIN account. Promote an existing user in the database:
+  `UPDATE users SET role = 'ADMIN' WHERE email = '...';` (the user must log in again).
+
 ## Tests
 They need PostgreSQL and use a separate database, `auth_test`.
 ```bash
@@ -43,11 +55,9 @@ python -m pytest -q tests
 
 ## How to run
 ```bash
+bash make_secrets.sh                          # once
 docker compose up -d --wait auth-db
-python main.py
-```
-or
-```bash
+export JWT_PRIVATE_KEY_FILE=secrets/jwt/private.pem JWT_PUBLIC_KEY_FILE=secrets/jwt/public.pem
 uvicorn main:app --port 8081 --reload
 ```
 

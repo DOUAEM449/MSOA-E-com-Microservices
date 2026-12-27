@@ -60,7 +60,7 @@ Success `200` :
 ```json
 {
   "user":{"id":"user-1","name":"Demo Customer","email":"demo@msoa.shop","role":"CUSTOMER"},
-  "token":"token-opaque"
+  "token":"<JWT signe RS256, valable 30 minutes>"
 }
 ```
 
@@ -70,7 +70,11 @@ Errors : `400` champ absent ou vide ; `401` `Invalid email or password.`
 
 Headers : `Authorization: Bearer <token>`
 
-Alternative compatible : `?token=<token>`.
+Depuis le Lab 9, `?token=<token>` n'est plus accepte.
+
+Les autres services verifient ce JWT sans appeler Auth, avec la cle publique et
+[`jwt_guard.py`](../services/auth/jwt_guard.py) : `iss` = `auth-service`, `aud` = `msoa-api`,
+`sub` = id utilisateur, `role` = `CUSTOMER` ou `ADMIN`.
 
 Success `200` : objet User.
 

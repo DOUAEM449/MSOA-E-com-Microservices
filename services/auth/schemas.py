@@ -21,8 +21,8 @@ class UserResponse(BaseModel):
 
 class LoginResponse(BaseModel):
     user: UserResponse
-    token: str = Field(..., description="Opaque session token, sent back as `Authorization: Bearer <token>`.",
-                       examples=["token-3f1c2a9e-8b7d-4c1e-9f0a-1234567890ab"])
+    token: str = Field(..., description="JWT signed with RS256, sent back as `Authorization: Bearer <token>`.",
+                       examples=["eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.<claims>.<signature>"])
 
 
 class LogoutResponse(BaseModel):

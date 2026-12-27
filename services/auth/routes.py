@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Header, status
+from fastapi import APIRouter, Depends, Header, status
 from schemas import (
     ErrorResponse,
     LoginRequest,
@@ -8,6 +8,7 @@ from schemas import (
     UserResponse,
 )
 import auth_service
+from jwt_guard import require_role
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -33,7 +34,7 @@ def register(req: RegisterRequest):
 @router.post(
     "/login",
     response_model=LoginResponse,
-    summary="Log in and receive a session token",
+    summary="Log in and receive a signed JWT",
     responses={
         400: _error("Missing or blank e-mail/password"),
         401: _error("Invalid e-mail or password"),
@@ -47,17 +48,31 @@ def login(req: LoginRequest):
 @router.get(
     "/me",
     response_model=UserResponse,
-    summary="Return the user owning the session token",
+    summary="Return the user owning the JWT",
     responses={401: _error("Missing, invalid or expired token")},
 )
-def get_current_user(authorization: str = Header(None), token: str = None):
-    return auth_service.get_user_by_token(raw_authorization=authorization, token_param=token)
+def get_current_user(authorization: str = Header(None)):
+    return auth_service.get_user_by_token(authorization)
 
 
 @router.post(
     "/logout",
     response_model=LogoutResponse,
-    summary="Invalidate the session token (idempotent)",
+    summary="Close the session of this JWT (idempotent)",
 )
-def logout(authorization: str = Header(None), token: str = None):
-    return auth_service.logout_user(raw_authorization=authorization, token_param=token)
+def logout(authorization: str = Header(None)):
+    return auth_service.logout_user(authorization)
+
+
+@router.get(
+    "/users",
+    response_model=list[UserResponse],
+    summary="List the accounts (ADMIN only)",
+    dependencies=[Depends(require_role("ADMIN"))],
+    responses={
+        401: _error("Missing, invalid or expired token"),
+        403: _error("The user is not an administrator"),
+    },
+)
+def list_users():
+    return auth_service.list_users()

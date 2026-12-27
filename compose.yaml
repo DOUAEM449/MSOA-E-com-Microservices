@@ -4,6 +4,7 @@
 # so the leader can deploy without the source code. Image names come from
 # .env (copy .env.example to .env and put each member's Docker Hub image).
 #
+#   bash services/auth/make_secrets.sh          once: JWT keys of Auth (Lab 9, Git Bash)
 #   docker compose config                       validate this file        (Q13a)
 #   docker compose up -d --pull missing         pull missing images + start everything (Q13b)
 #   docker compose ps                           status
@@ -136,6 +137,11 @@ services:
     environment:
       <<: *common-env
       AUTH_DATABASE_URL: postgresql://auth:${AUTH_DB_PASSWORD:-auth}@auth-db:5432/auth
+      JWT_PRIVATE_KEY_FILE: /etc/jwt/private.pem     # only Auth gets the private key
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+    volumes:
+      # Lab 9: created by services/auth/make_secrets.sh. Auth does not start without these keys.
+      - ./services/auth/secrets/jwt:/etc/jwt:ro
     depends_on:
       auth-db:
         condition: service_healthy

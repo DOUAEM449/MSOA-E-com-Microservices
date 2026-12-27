@@ -1,0 +1,25 @@
+﻿
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: inventory-nginx-conf
+data:
+  nginx.conf: |
+    events {}
+
+    http {
+        upstream inventory_backend {
+            server inventory:8083;
+        }
+
+        server {
+            listen 80;
+
+            location / {
+                proxy_pass http://inventory_backend;
+                proxy_set_header Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            }
+        }
+    }

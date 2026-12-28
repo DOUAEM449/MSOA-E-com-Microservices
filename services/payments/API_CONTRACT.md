@@ -2,7 +2,7 @@
 
 - URL de base : `http://localhost:8085`
 - Format : JSON UTF-8
-- URL interne (mTLS, Lab 9) : `https://localhost:8445` ; dans Kubernetes `https://payments-mtls:8445`
+- URL interne (mTLS, Lab 9) : `https://localhost:8445` ; dans Compose et Kubernetes `https://payments-mtls:8445`
 - Version : `3.0.0` (Lab 9 : JWT obligatoire, remboursement réservé à Orders ; les corps des requêtes et des réponses sont inchangés)
 - Documentation interactive : `/docs` (Swagger UI)
 
@@ -20,7 +20,7 @@
 
 ## Accès (Lab 9)
 
-Le JWT est signé par Auth en `RS256`. Payments le vérifie avec la clé publique, sans appeler Auth. Contrat du jeton : [`docs/lab9-payments-answers.md`](docs/lab9-payments-answers.md), Q4b.
+Le JWT est signé par Auth en `RS256` (`iss` = `auth-service`, `aud` = `msoa-api`). Payments le vérifie avec la clé publique, sans appeler Auth. Contrat du jeton : [`docs/lab9-payments-answers.md`](docs/lab9-payments-answers.md), Q4b.
 
 | Endpoint | Qui peut l'appeler |
 |---|---|

@@ -1,10 +1,12 @@
-"""A key pair for the tests, and the tokens signed with it."""
+"""A key pair for the tests, and the tokens signed with it, like those of Auth."""
 
+from datetime import datetime, timedelta, timezone
+
+import jwt
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from dev_auth import sign_token
-from security import TokenVerifier
+from security import ALGORITHM, AUDIENCE, ISSUER, TokenVerifier
 
 
 def new_key_pair() -> tuple:
@@ -22,6 +24,19 @@ def new_key_pair() -> tuple:
 
 PRIVATE_KEY, PUBLIC_KEY = new_key_pair()
 VERIFIER = TokenVerifier(PUBLIC_KEY)
+
+
+def sign_token(private_key: bytes, subject: str, ttl: int = 900, **claims) -> str:
+    """ttl in seconds; negative for an expired token."""
+    now = datetime.now(timezone.utc)
+    contract = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": subject,
+        "iat": now,
+        "exp": now + timedelta(seconds=ttl),
+    }
+    return jwt.encode({**contract, **claims}, private_key, algorithm=ALGORITHM)
 
 
 def bearer(token: str) -> dict:

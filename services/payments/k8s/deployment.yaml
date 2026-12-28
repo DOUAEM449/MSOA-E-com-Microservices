@@ -3,7 +3,7 @@
 # key of Auth, and a number of replicas decided by hpa.yaml.
 # Before applying it, create (never committed):
 #   kubectl create secret generic payments-db --from-literal=password=<password>
-#   kubectl create configmap jwt-public-key --from-file=certs/jwt_public.pem
+#   kubectl create configmap jwt-public-key --from-file=../auth/secrets/jwt/public.pem
 apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
 kind: Deployment
 metadata:
@@ -36,7 +36,7 @@ spec:
             - name: DATABASE_URL     # postgres.yaml
               value: postgresql://payments:$(DB_PASSWORD)@payments-db:5432/payments
             - name: JWT_PUBLIC_KEY_FILE   # Lab 9: verifies the tokens without calling Auth
-              value: /etc/payments/jwt/jwt_public.pem
+              value: /etc/payments/jwt/public.pem
             - name: ORDERS_URL       # reads the order, then marks it PAID (REST)
               value: http://orders:8084
             - name: RABBITMQ_URL     # ShipmentRequested message for Shipping (Lab 4)

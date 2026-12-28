@@ -2,15 +2,17 @@
 
 Code : [`services/payments/`](../) · Kubernetes : [`k8s/`](../k8s/) · preuves : [`evidence/lab9/`](evidence/lab9/)
 
-Tests du 24/12/2026 sur **k3s v1.34.1** (1 nœud, 4 CPU), avec PostgreSQL 16 et les vrais services Orders, Catalog et Inventory. Kafka, RabbitMQ et Auth n'étaient pas déployés.
+Tests :
+- **24/12/2026, Kubernetes** (k3s v1.34.1, 1 nœud, 4 CPU) : autoscaling et mTLS.
+- **28/12/2026, Docker Compose**, avec le vrai service Auth 3.0 de Youssef, l'API Gateway, Orders, Catalog, Inventory, Kafka et RabbitMQ : JWT, OAuth 2.0, et mTLS avec la CA de l'équipe.
 
 | Questions | État |
 |---|---|
 | Q1 à Q3 (autoscaling) | fait et mesuré pour Payments |
 | Q4, Q6, Q7 (JWT) | fait et testé pour Payments, en direct et à travers l'API Gateway |
-| Q5 (Auth émet le JWT) | **à faire par Youssef**, selon le contrat de la Q4b. En attendant, [`tools/dev_auth.py`](../tools/dev_auth.py) signe les jetons de test |
+| Q5 (Auth émet le JWT) | fait par Youssef ([PR 56](https://github.com/DOUAEM449/MSOA-E-com-Microservices/pull/56)) |
 | Q8 à Q10 (mTLS) | fait et testé côté Payments. Orders n'appelle pas encore le remboursement (**Douae**) |
-| Q11, Q12 (OAuth 2.0) | scénario du comptable fait et testé, avec un serveur d'autorisation de développement |
+| Q11, Q12 (OAuth 2.0) | scénario du comptable fait et testé avec Auth |
 
 ## Problem 1 — Variations de charge
 
@@ -46,10 +48,10 @@ Le HPA ne fait rien si l'écart à la cible est inférieur à 10 % (tolérance p
 | [`postgres.yaml`](../k8s/postgres.yaml) | nouveau : une base commune à tous les Pods, à la place du volume SQLite du Lab 7 |
 
 ```bash
+bash services/auth/make_secrets.sh        # une fois : clés JWT et CA de l'équipe, jamais dans git
 cd services/payments
-python tools/generate_certs.py            # clés et certificats, jamais dans git
 kubectl create secret generic payments-db --from-literal=password=<mot-de-passe>
-kubectl create configmap jwt-public-key --from-file=certs/jwt_public.pem
+kubectl create configmap jwt-public-key --from-file=../auth/secrets/jwt/public.pem
 kubectl apply -f k8s/postgres.yaml -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/hpa.yaml
 ```
 
@@ -100,11 +102,11 @@ Pendant les ventes (B et C), **15 952 requêtes sur 15 952** ont reçu `200`.
 
 Un administrateur ne peut ni payer à la place d'un client, ni rembourser directement : il annule la commande dans Orders, qui demande le remboursement.
 
-**b. Contrat du JWT**
+**b. Contrat du JWT**, défini par Auth et commun à toute l'équipe
 
 | Claim | Valeur | Rôle |
 |---|---|---|
-| `iss` | `msoa-auth` | qui a émis le jeton |
+| `iss` | `auth-service` | qui a émis le jeton |
 | `aud` | `msoa-api` | à qui il est destiné |
 | `sub` | id de l'utilisateur, ou du client OAuth | vérifier le propriétaire (`userId` de la commande) |
 | `role` | `CUSTOMER` ou `ADMIN` | droits d'un utilisateur |
@@ -115,7 +117,7 @@ Un administrateur ne peut ni payer à la place d'un client, ni rembourser direct
 Ni nom ni e-mail : le contenu d'un JWT est signé, pas chiffré, donc lisible par tous.
 
 - **Signature : RS256.** Auth signe avec sa clé privée, les autres vérifient avec la clé publique. Avec HS256, chaque service aurait le secret, et un service compromis pourrait se fabriquer un jeton `ADMIN`.
-- **Durée : 1 h** pour un utilisateur, **15 min** pour un partenaire. Personne ne demande à Auth si un jeton est encore valable : il reste accepté jusqu'à `exp`, même après un logout. Une durée courte limite ce risque. Un partenaire redemande un jeton automatiquement, il peut donc en avoir un plus court.
+- **Durée : 30 min** pour un utilisateur, **15 min** pour un partenaire. Personne ne demande à Auth si un jeton est encore valable : il reste accepté jusqu'à `exp`, même après un logout. Une durée courte limite ce risque. Un partenaire redemande un jeton automatiquement, il peut donc en avoir un plus court.
 
 Vérifications, dans l'ordre : signature avec l'algorithme **fixé dans le code** (jamais lu dans le jeton) ; `exp` et `iat` (10 s de tolérance entre horloges) ; `iss` ; `aud` ; présence de tous les claims obligatoires ; puis les droits.
 
@@ -123,15 +125,12 @@ Vérifications, dans l'ordre : signature avec l'algorithme **fixé dans le code*
 
 ### Q5 — Auth (Youssef)
 
-Ce dont Payments a besoin :
-
-1. Dans `authenticate_user`, remplacer `token-<uuid>` par un JWT qui suit le tableau de la Q4b. La réponse `{user, token}` du login ne change pas.
-2. Garder `jwt_private.pem` dans un Secret, pour Auth seulement, et donner `jwt_public.pem` à tous les services.
-3. Pour la Q12 : `POST /api/auth/oauth/token` (exemple complet dans [`dev_auth.py`](../tools/dev_auth.py)).
+Auth signe les jetons avec sa clé privée ([`tokens.py`](../../auth/tokens.py)) et Payments ne reçoit que la clé publique. Un test de Payments fait signer des jetons par le code d'Auth et vérifie qu'ils sont acceptés ([`test_security.py`](../tests/test_security.py)). Il a une raison concrète : notre première version attendait `iss = msoa-auth`, et aurait répondu `401` à tous les clients.
 
 ### Q6 — Validation dans Payments
 
 - La clé publique est lue une fois au démarrage. **Sans elle, le service refuse de démarrer** : il ne pourrait vérifier personne.
+- Dans Compose, le job `jwt-public-key` copie seulement `public.pem` dans un volume. Payments n'a jamais accès au dossier qui contient aussi la clé privée.
 - `401` : identité inconnue (jeton absent, invalide, expiré). `403` : identité connue, droits insuffisants.
 - Nouvelle colonne `user_id` : on compare le `sub` du jeton au client qui a payé, sans rappeler Orders. Les paiements d'avant le Lab 9 n'ont pas de propriétaire : seuls l'administrateur et le comptable les voient.
 - **Frontend et Gateway** : rien à changer pour la transmission. [`apiClient.js`](../../../src/services/apiClient.js) envoie déjà `Authorization: Bearer`, et le Gateway le transmet (vérifié en Q7).
@@ -140,7 +139,7 @@ Ce dont Payments a besoin :
 
 | Scénario | Requête | Résultat |
 |---|---|---|
-| a. Sans JWT | lister, payer | **401** `Authentication required` |
+| a. Sans JWT | lister, payer, par le Gateway ou en direct | **401** `Authentication required` |
 | b. Expiré | lister | **401** `Token has expired` |
 | b. `CUSTOMER` modifié en `ADMIN` | lister | **401** `Invalid token` : la signature ne correspond plus |
 | c. Client | lister tous les paiements | **403** |
@@ -149,7 +148,9 @@ Ce dont Payments a besoin :
 | d. Propriétaire | payer, lire son paiement | **201**, **200** |
 | d. Administrateur | lister | **200** |
 
-Ces appels vont **directement** au Service `payments`, sans le Gateway : c'est le cas « contourner le Gateway » de la Q4c. À travers le Gateway, les réponses sont les mêmes. Auth n'était pas dans le cluster : la vérification ne dépend donc pas de lui.
+Les jetons viennent de `POST /api/auth/login`. Les appels passent par l'API Gateway. L'appel direct au port 8085 sans jeton est aussi refusé : c'est le cas « contourner le Gateway » de la Q4c.
+
+**Auth arrêté**, Payments accepte toujours un jeton valide : la vérification ne dépend pas de lui. C'est l'avantage du JWT, et aussi sa limite, vue en Q4b : un logout n'annule pas le jeton.
 
 Les tests automatiques couvrent aussi `alg: none`, HS256 signé avec la clé publique, une autre clé, un autre `iss` ou `aud`, et l'absence de `exp` ([`test_security.py`](../tests/test_security.py)).
 
@@ -171,10 +172,10 @@ Les tests automatiques couvrent aussi `alg: none`, HS256 signé avec la clé pub
 | Certificat | Pour qui | Usage |
 |---|---|---|
 | `ca.crt` | tous les services | vérifier les autres |
-| `payments.crt` + clé | Payments | serveur (`serverAuth`) |
+| `server/tls.crt` + clé | Payments | serveur (`serverAuth`) |
 | `orders.crt` + clé | Orders | client (`clientAuth`) |
 
-La confiance passe par une **autorité interne** : chaque service accepte les certificats qu'elle signe, sans connaître les autres à l'avance. L'identité est le nom DNS du certificat (`subjectAltName`). La clé `ca.key` ne va jamais dans le cluster : celui qui l'a peut créer n'importe quelle identité. Les certificats durent 90 jours. En production, `cert-manager` ou un service mesh les renouvellerait automatiquement.
+La confiance passe par une **autorité interne**, commune à l'équipe et créée par [`make_secrets.sh`](../../auth/make_secrets.sh) : chaque service accepte les certificats qu'elle signe, sans connaître les autres à l'avance. L'identité est le nom DNS du certificat (`subjectAltName`). La clé `ca.key` ne va jamais dans le cluster : celui qui l'a peut créer n'importe quelle identité. Les certificats durent 90 jours. En production, `cert-manager` ou un service mesh les renouvellerait automatiquement.
 
 ### Q9 — Orders → Payments ([`mtls_server.py`](../mtls_server.py), [`mtls.yaml`](../k8s/mtls.yaml))
 
@@ -188,9 +189,10 @@ Deux contrôles différents :
 Sur le port 8085, le remboursement répond toujours `403`, même à un administrateur.
 
 ```bash
-kubectl create secret generic payments-tls --from-file=tls.crt=certs/payments.crt \
-  --from-file=tls.key=certs/payments.key --from-file=ca.crt=certs/ca.crt
+python tools/generate_certs.py                                                  # une fois
+kubectl create secret generic payments-tls --from-file=certs/server             # Kubernetes
 kubectl apply -f k8s/mtls.yaml
+docker compose --profile mtls up -d payments-mtls                               # ou Compose
 ```
 
 Côté Orders (Douae), l'appel sera :
@@ -203,6 +205,8 @@ await client.post(f"https://payments-mtls:8445/api/payments/order/{order_id}/ref
 ```
 
 ### Q10 — Vérification ([`q10-mtls.txt`](evidence/lab9/q10-mtls.txt))
+
+Mêmes résultats dans Kubernetes et dans Compose. Les raisons viennent du log de Kubernetes.
 
 | Certificat client | Résultat | Raison dans le log du serveur |
 |---|---|---|
@@ -232,16 +236,16 @@ await client.post(f"https://payments-mtls:8445/api/payments/order/{order_id}/ref
 | | Scopes | Restrictions | Flow |
 |---|---|---|---|
 | **Comptabilité** | `payments:read` | lecture seule, ni paiement ni remboursement ; aucune donnée personnelle du client dans les réponses | client credentials |
-| **Stock** | `stock:read`, `stock:write` | quantités seulement ; pas `reserve` ni `release`, réservés à Orders | client credentials |
-| **Fournisseurs** | `products:write` | seulement **ses** produits : le scope ne suffit pas, il faut comparer `sub` au fournisseur du produit | authorization code + PKCE |
+| **Stock** | `inventory:read`, `inventory:update` | quantités seulement ; pas `reserve` ni `release`, réservés à Orders | client credentials |
+| **Fournisseurs** | `catalog:create`, `catalog:update` | seulement **ses** produits : le scope ne suffit pas, il faut comparer `sub` au fournisseur du produit | authorization code + PKCE |
 
-Aujourd'hui, Inventory n'a pas d'endpoint pour fixer une quantité, et Catalog n'a ni écriture ni notion de fournisseur : c'est à ajouter (Amal, Salma).
+Ces scopes sont ceux qu'Auth accepte ([`oauth.py`](../../auth/oauth.py)). La [PR 55](https://github.com/DOUAEM449/MSOA-E-com-Microservices/pull/55) (Amal) ajoute à Inventory l'endpoint qui fixe une quantité. Catalog n'a encore ni écriture ni notion de fournisseur (Salma).
 
 ### Q12 — Accès du comptable
 
-**Flow choisi : client credentials.** Le logiciel lit les comptes de l'entreprise, sans utilisateur connecté, et l'accès est décidé à l'avance par l'entreprise. L'authorization code sert quand une personne donne accès à **ses propres** données, comme les fournisseurs. L'accès est durable : le logiciel redemande un jeton toutes les 15 minutes, et désactiver son compte suffit pour y mettre fin. Limite : le jeton identifie le cabinet, pas la personne qui a lu les données.
+**Flow choisi : client credentials.** Le logiciel lit les comptes de l'entreprise, sans utilisateur connecté, et l'accès est décidé à l'avance par l'entreprise. L'authorization code sert quand une personne donne accès à **ses propres** données, comme les fournisseurs. L'accès est durable : le logiciel redemande un jeton toutes les 15 minutes, et supprimer son compte dans Auth suffit pour y mettre fin, au plus tard 15 minutes après. Limite : le jeton identifie le cabinet, pas la personne qui a lu les données.
 
-1. Le comptable reçoit un `client_id` et un secret **à lui**, jamais un compte interne.
+1. L'équipe crée son compte dans Auth : `python create_oauth_client.py accounting-partner "External accountant" payments:read`. Le comptable reçoit un `client_id` et un secret **à lui**, jamais un compte interne.
 2. `POST /api/auth/oauth/token` avec `grant_type=client_credentials` renvoie un JWT de 15 min avec le scope `payments:read`.
 3. Payments vérifie ce JWT comme les autres (Q4b), puis le scope.
 
@@ -250,22 +254,18 @@ Résultats ([`q12-oauth.txt`](evidence/lab9/q12-oauth.txt)) :
 | Opération | Résultat |
 |---|---|
 | Demander un jeton, mauvais secret | **401** `invalid_client` |
-| Demander aussi `payments:write` | **400** `invalid_scope` |
+| Demander aussi `inventory:update` | **400** `invalid_scope` |
 | Demander un jeton, bon secret | **200**, scope `payments:read` |
 | Lister les paiements, lire un paiement | **200** |
-| Créer un paiement, rembourser | **403** |
+| Créer un paiement, rembourser, lister les utilisateurs d'Auth | **403** |
 | Lire les paiements avec les scopes du stock | **403** |
 | Jeton du comptable expiré | **401** |
 
-Le serveur d'autorisation utilisé est [`dev_auth.py`](../tools/dev_auth.py), un outil de développement. En production, cet endpoint appartient à Auth ; il passe déjà par le Gateway (`/api/auth`).
-
 ## Tests automatiques
 
-109 tests réussis sur PostgreSQL 16 ([`pytest.txt`](evidence/lab9/pytest.txt)), dont 52 pour le Lab 9. Ceux du mTLS ouvrent de vraies connexions TLS.
+103 tests réussis sur PostgreSQL 16 ([`pytest.txt`](evidence/lab9/pytest.txt)), dont 46 pour le Lab 9. Ceux du mTLS ouvrent de vraies connexions TLS.
 
 ## Ce qu'il reste à faire en équipe
 
-- **Ne pas fusionner Payments 3.0 avant Auth (Q5).** Payments refuse les jetons actuels `token-<uuid>` : le paiement répondrait `401` à tous les clients.
-- **Orders (Douae)** : appeler le remboursement en mTLS après une annulation. Et quand Orders demandera un JWT, prévoir les appels de Payments (lire la commande, la passer à `PAID`) : ils n'ont pas toujours d'utilisateur, le mTLS avec un certificat `payments` convient mieux.
-- **Compose** : donner à Payments 3.0 la clé publique, et ajouter `payments-mtls`. `compose.yaml` n'est pas modifié ici et utilise toujours l'image 2.0.
-- Publier `tahakachmar/payments-service:3.0` sur Docker Hub (construite en local seulement).
+- **Orders (Douae)** : appeler le remboursement en mTLS après une annulation, puis retirer `profiles: [mtls]` de `payments-mtls` dans `compose.yaml`. Quand Orders demandera un JWT, prévoir les appels de Payments (lire la commande, la passer à `PAID`) : ils n'ont pas toujours d'utilisateur, le mTLS avec un certificat client `payments` convient mieux.
+- **Auth sur Kubernetes (Youssef)** : son Deployment utilise encore l'image 1.0, sans les clés JWT. Dans le cluster, Payments 3.0 refuse les jetons de cette version.

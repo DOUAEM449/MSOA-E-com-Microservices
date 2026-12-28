@@ -3,9 +3,7 @@
 # Deployment so that internal calls do not count in the CPU of the HPA.
 #
 # Certificates (tools/generate_certs.py), in a Secret that is not committed:
-#   kubectl create secret generic payments-tls \
-#     --from-file=tls.crt=certs/payments.crt --from-file=tls.key=certs/payments.key \
-#     --from-file=ca.crt=certs/ca.crt
+#   kubectl create secret generic payments-tls --from-file=certs/server
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -47,13 +45,9 @@ spec:
             - name: KAFKA_TOPIC
               value: ecommerce-events
             - name: JWT_PUBLIC_KEY_FILE
-              value: /etc/payments/jwt/jwt_public.pem
-            - name: TLS_CERT_FILE
-              value: /etc/payments/tls/tls.crt
-            - name: TLS_KEY_FILE
-              value: /etc/payments/tls/tls.key
-            - name: TLS_CA_FILE      # who may connect: only certificates signed by this CA
-              value: /etc/payments/tls/ca.crt
+              value: /etc/payments/jwt/public.pem
+            - name: TLS_DIR          # tls.crt, tls.key, and ca.crt that signs the clients
+              value: /etc/payments/tls
           resources:
             requests: { cpu: 50m, memory: 96Mi }
             limits:   { cpu: 500m, memory: 256Mi }

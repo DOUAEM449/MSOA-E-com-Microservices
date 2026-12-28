@@ -1,12 +1,16 @@
 """Lab 9 - Who may call which endpoint, on the HTTP port (Q4, Q6, Q7)."""
 
 import base64
+import importlib
 import json
+from pathlib import Path
 
 import jwt
 import pytest
 
-from keys import PRIVATE_KEY, PUBLIC_KEY, bearer, new_key_pair, partner, user
+from keys import (
+    PRIVATE_KEY, PUBLIC_KEY, VERIFIER, bearer, new_key_pair, partner, sign_token, user,
+)
 from security import TokenVerifier
 from test_payments import ORDER_PAID, make_client
 
@@ -18,7 +22,7 @@ OWNER = user("user-1")
 OTHER = user("user-2")
 ADMIN = user("user-admin", "ADMIN")
 ACCOUNTANT = partner("payments:read")
-STOCK_PARTNER = partner("stock:read stock:write", "inventory-partner")
+STOCK_PARTNER = partner("inventory:read inventory:update", "stock-partner")
 
 
 @pytest.fixture
@@ -33,6 +37,26 @@ def paid(client) -> dict:
     resp = client.post("/api/payments", json=PAY, headers=OWNER)
     assert resp.status_code == 201
     return resp.json()
+
+
+# -- Contract with Auth ------------------------------------------------------
+
+AUTH = Path(__file__).resolve().parents[2] / "auth"
+
+
+@pytest.mark.skipif(not (AUTH / "tokens.py").exists(), reason="Auth is not in this folder")
+def test_tokens_made_by_the_code_of_auth_are_accepted(monkeypatch, tmp_path):
+    """Another issuer or claim name in Auth would refuse every payment with 401."""
+    (tmp_path / "private.pem").write_bytes(PRIVATE_KEY)
+    monkeypatch.setenv("JWT_PRIVATE_KEY_FILE", str(tmp_path / "private.pem"))
+    monkeypatch.syspath_prepend(str(AUTH))
+    tokens = importlib.import_module("tokens")
+
+    customer = VERIFIER.verify(tokens.user_token({"id": "user-1", "role": "CUSTOMER"}))
+    assert (customer.subject, customer.is_user) == ("user-1", True)
+    assert not customer.reads_all_payments
+    accountant = VERIFIER.verify(tokens.client_token("accounting-partner", ["payments:read"]))
+    assert accountant.reads_all_payments and not accountant.is_user
 
 
 # -- Q7a, Q7b: 401, the caller is unknown --------------------------------------
@@ -92,8 +116,6 @@ def _without(claim: str) -> dict:
 
 
 def _signed_by_someone_else() -> dict:
-    from dev_auth import sign_token
-
     return bearer(sign_token(new_key_pair()[0], "user-admin", role="ADMIN"))
 
 

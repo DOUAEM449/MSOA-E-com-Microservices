@@ -9,7 +9,7 @@ import httpx
 import pytest
 import uvicorn
 
-from generate_certs import generate
+from generate_certs import create_ca, generate
 from keys import user
 from mtls_server import server_config
 from test_payments import ORDER_PENDING, make_client
@@ -20,7 +20,7 @@ REFUND = "/api/payments/order/order-001/refund"
 @pytest.fixture(scope="module")
 def certs(tmp_path_factory) -> Path:
     folder = tmp_path_factory.mktemp("certs")
-    generate(folder)
+    generate(folder, create_ca("MSOA internal CA"))
     return folder
 
 
@@ -33,9 +33,7 @@ def server(db_url, certs, monkeypatch):
         assert paid.status_code == 201
     order["status"] = "CANCELLED"
 
-    monkeypatch.setenv("TLS_CERT_FILE", str(certs / "payments.crt"))
-    monkeypatch.setenv("TLS_KEY_FILE", str(certs / "payments.key"))
-    monkeypatch.setenv("TLS_CA_FILE", str(certs / "ca.crt"))
+    monkeypatch.setenv("TLS_DIR", str(certs / "server"))
     app = make_client(db_url, order=order).app
     running = uvicorn.Server(server_config(app, host="127.0.0.1", port=0))
     thread = threading.Thread(target=running.run, daemon=True)

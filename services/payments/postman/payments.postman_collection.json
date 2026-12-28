@@ -344,7 +344,7 @@
     }
   ],
   "variable": [
-    { "key": "token", "value": "", "description": "JWT of an ADMIN who also owns orderId: python tools/dev_auth.py token --sub <userId> --role ADMIN" },
+    { "key": "token", "value": "", "description": "JWT returned by POST /api/auth/login, for an ADMIN who also owns orderId (Auth README: how to promote a user)" },
     {
       "key": "baseUrl",
       "value": "http://localhost:8085"

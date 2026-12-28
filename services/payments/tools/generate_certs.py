@@ -1,16 +1,15 @@
 """
-Lab 9 - Create the keys and certificates of the lab in certs/ (never committed).
+Lab 9 - Create the mTLS certificates of Payments and its clients in certs/ (never committed).
 
+    bash ../auth/make_secrets.sh             # first: the CA of the team and the JWT keys
     python tools/generate_certs.py           # keeps an existing certs/ folder
     python tools/generate_certs.py --force   # replaces everything
 
-    ca.crt, ca.key              the certificate authority every service trusts
-    payments.crt/.key           server certificate of Payments
+    server/tls.crt, tls.key     server certificate of Payments
+    server/ca.crt, ca.crt       the certificate authority every service trusts
     orders.crt/.key             client certificate of Orders, allowed to refund
     shipping.crt/.key           client certificate of Shipping: trusted, not allowed to refund
     untrusted-orders.crt/.key   says "orders", but signed by another CA (Q10c)
-    jwt_private.pem             signs the tokens: belongs to Auth only
-    jwt_public.pem              verifies the tokens: given to every service
 """
 
 import ipaddress
@@ -20,10 +19,11 @@ from pathlib import Path
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, rsa
+from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
 CERTS = Path(__file__).resolve().parents[1] / "certs"
+TEAM_CA = Path(__file__).resolve().parents[2] / "auth" / "secrets" / "tls"
 CA_DAYS = 365
 SERVICE_DAYS = 90
 
@@ -81,6 +81,12 @@ def _key_usage(ca: bool) -> x509.KeyUsage:
     )
 
 
+def load_ca(folder: Path):
+    """The CA created by services/auth/make_secrets.sh, shared by every service."""
+    key = serialization.load_pem_private_key((folder / "ca.key").read_bytes(), None)
+    return key, x509.load_pem_x509_certificate((folder / "ca.crt").read_bytes())
+
+
 def create_ca(common_name: str):
     key = ec.generate_private_key(ec.SECP256R1())
     name = _name(common_name)
@@ -112,18 +118,18 @@ def create_certificate(ca, service: str, usages: list, extra_names: tuple = ()):
     return key, certificate
 
 
-def generate(folder: Path) -> None:
-    folder.mkdir(parents=True, exist_ok=True)
+def generate(folder: Path, ca) -> None:
+    (folder / "server").mkdir(parents=True, exist_ok=True)  # all that Payments receives
+    for path in (folder, folder / "server"):
+        _write_cert(path / "ca.crt", ca[1])  # its key stays with Auth's secrets
 
-    ca = create_ca("MSOA internal CA")
     pairs = {
-        "ca": ca,
-        "payments": create_certificate(
+        "server/tls": create_certificate(
             ca,
             "payments",
             [SERVER],
             (
-                x509.DNSName("payments-mtls"),  # name of the Kubernetes Service
+                x509.DNSName("payments-mtls"),  # name in Compose and Kubernetes
                 x509.DNSName("localhost"),  # tests on this machine
                 x509.IPAddress(ipaddress.ip_address("127.0.0.1")),
             ),
@@ -138,18 +144,11 @@ def generate(folder: Path) -> None:
         _write_key(folder / f"{name}.key", key)
         _write_cert(folder / f"{name}.crt", certificate)
 
-    jwt_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    _write_key(folder / "jwt_private.pem", jwt_key)
-    (folder / "jwt_public.pem").write_bytes(
-        jwt_key.public_key().public_bytes(
-            serialization.Encoding.PEM,
-            serialization.PublicFormat.SubjectPublicKeyInfo,
-        )
-    )
-
 
 if __name__ == "__main__":
     if (CERTS / "ca.crt").exists() and "--force" not in sys.argv:
         raise SystemExit(f"{CERTS} already exists. Use --force to replace it.")
-    generate(CERTS)
-    print("\n".join(sorted(path.name for path in CERTS.iterdir())))
+    if not (TEAM_CA / "ca.key").exists():
+        raise SystemExit("Run first, in Git Bash: bash services/auth/make_secrets.sh")
+    generate(CERTS, load_ca(TEAM_CA))
+    print(f"Created {CERTS}")

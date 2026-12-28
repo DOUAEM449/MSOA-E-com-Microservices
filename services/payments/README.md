@@ -16,7 +16,7 @@
 | `migrate_sqlite.py` | Copies the SQLite payments to PostgreSQL (Lab 8) |
 | `security.py` | Who may call each endpoint: JWT, scopes, client certificate (Lab 9) |
 | `mtls_server.py` | The same application over mTLS, for the calls of Orders (Lab 9) |
-| `tools/` | Development only: keys and certificates, stand-in for Auth (Lab 9) |
+| `tools/` | Creates the mTLS certificates (Lab 9) |
 | `k8s/` | Kubernetes files (Labs 7 and 9) and NGINX (Lab 7) |
 | `tests/`, `postman/` | Automated tests and Postman collection |
 | [`docs/lab6-payments-answers.md`](docs/lab6-payments-answers.md) | Lab 6 answers (Docker) |
@@ -40,20 +40,24 @@
 PostgreSQL must be running first (also before `scripts/start-services.ps1`):
 
 ```bash
+bash services/auth/make_secrets.sh   # once, in Git Bash: JWT keys and CA of the team
 docker compose up -d --wait payments-db
 cd services/payments
 pip install -r requirements.txt
-python tools/generate_certs.py   # once: keys and certificates, in certs/ (never committed)
-python main.py                   # HTTP, for the gateway
-python mtls_server.py            # mTLS, for Orders (second terminal)
+python tools/generate_certs.py       # once: mTLS certificates, in certs/ (never committed)
+python main.py                       # HTTP, for the gateway
+python mtls_server.py                # mTLS, for Orders (second terminal)
 ```
 
 The service starts on **http://localhost:8085**, and **https://localhost:8445** for Orders. It refuses to start without the public key of Auth.
 
-Until Auth issues JWTs (Lab 9, Q5), get a token with:
+The token is the one returned by `POST /api/auth/login`.
+
+With Compose, `payments` starts with the other services. The mTLS server is optional, because Orders does not call it yet:
 
 ```bash
-python tools/dev_auth.py token --sub user-1 --role CUSTOMER
+python services/payments/tools/generate_certs.py
+docker compose --profile mtls up -d payments-mtls
 ```
 
 The detailed contract is available in [API_CONTRACT.md](API_CONTRACT.md).
@@ -79,8 +83,8 @@ Set the `token` variable (see its description) and the `orderId` variable to a v
 |--------------|----------------------------|---------------------------|
 | `DATABASE_URL` | `postgresql://payments:payments@127.0.0.1:5436/payments` | PostgreSQL database (Lab 8) |
 | `ORDERS_URL` | `http://localhost:8084`    | URL of the Orders service |
-| `JWT_PUBLIC_KEY_FILE` | `certs/jwt_public.pem` | Public key of Auth (Lab 9) |
-| `TLS_CERT_FILE`, `TLS_KEY_FILE`, `TLS_CA_FILE` | `certs/payments.crt`, `certs/payments.key`, `certs/ca.crt` | mTLS server (Lab 9) |
+| `JWT_PUBLIC_KEY_FILE` | `../auth/secrets/jwt/public.pem` | Public key of Auth (Lab 9) |
+| `TLS_DIR` | `certs/server` | `tls.crt`, `tls.key` and `ca.crt` of the mTLS server (Lab 9) |
 | `MTLS_PORT` | `8445` | Port of `mtls_server.py` (Lab 9) |
 | `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672/%2F` | RabbitMQ broker (Lab 4) |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker (Labs 4 and 8) |

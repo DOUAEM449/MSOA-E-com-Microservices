@@ -1,5 +1,6 @@
 # Q10 - Orders -> Payments over mTLS, in Kubernetes (k3s v1.34.1), 24/12/2026
-# The commands run in a Pod of the cluster that holds the certificates of tools/generate_certs.py.
+# The commands run in a Pod of the cluster that holds the certificates of tools/generate_certs.py
+# (CA of the test cluster). The same scenarios with the CA of the team, in Compose, are at the end.
 
 # Preparation: user-1 pays order 0f2e0772-b161-4815-a0f9-7b9fc03b5f78, then cancels it in Orders.
 {"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:41:49Z"}
@@ -78,3 +79,45 @@ INFO:     10.42.0.21:41654 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7
 INFO:     10.42.0.21:41660 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 200 OK
 ssl.SSLError: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1011)
 ssl.SSLError: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1011)
+
+
+############ Docker Compose, 28/12/2026: certificates signed by the CA of the team (services/auth/make_secrets.sh)
+# $ docker compose --profile mtls up -d payments-mtls
+# The client runs in the network of Compose, with the code given to Orders in Q9.
+
+# Preparation: user-1 pays order aff100ab-fcd7-46c0-80bd-b290fa41dfce, then cancels it.
+order: CANCELLED, payment: SUCCESS
+
+# b. no client certificate
+certificate: none
+no HTTP answer: RemoteProtocolError: Server disconnected without sending a response.
+
+# c. says "orders", signed by another CA
+certificate: untrusted-orders
+no HTTP answer: RemoteProtocolError: Server disconnected without sending a response.
+
+# Shipping, trusted certificate
+certificate: shipping
+HTTP 403 {"message":"Only the Orders service may refund a payment"}
+
+payment: SUCCESS
+
+# a. Orders
+certificate: orders
+HTTP 200 {"id":"payment-dc6aa58a","orderId":"aff100ab-fcd7-46c0-80bd-b290fa41dfce","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:48:21Z"}
+
+# Orders asks again
+certificate: orders
+HTTP 200 {"id":"payment-dc6aa58a","orderId":"aff100ab-fcd7-46c0-80bd-b290fa41dfce","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:48:21Z"}
+
+payment: REFUNDED
+
+# Port 8445 is not published on the host:
+payments: 0.0.0.0:8085->8085/tcp, [::]:8085->8085/tcp
+payments-mtls: 8085/tcp
+
+# Log of the server
+INFO:     172.22.0.13:52094 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 403 Forbidden
+2026-12-28 09:48:48,901 WARNING security Refund refused to shipping
+INFO:     172.22.0.13:37400 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 200 OK
+INFO:     172.22.0.13:37416 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 200 OK

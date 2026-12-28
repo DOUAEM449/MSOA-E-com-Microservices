@@ -184,6 +184,21 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 9: one-shot job that gives the PUBLIC key of Auth, and only it, to the services that
+  # verify JWTs. They mount the volume jwt-public and wait for this job (see payments).
+  # Do not mount the file itself: when it is missing, Docker creates a folder with its name,
+  # and make_secrets.sh can no longer write the key.
+  jwt-public-key:
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}
+    restart: "no"
+    volumes:
+      - ./services/auth/secrets/jwt:/auth:ro
+      - jwt-public:/public
+    command:
+      - sh
+      - -c
+      - install -m 644 /auth/public.pem /public/ || { echo "Run first - bash services/auth/make_secrets.sh"; exit 1; }
+
   # Lab 8 (Q6): PostgreSQL database of the Payments service. Only Payments uses it.
   payments-db:
     image: postgres:16-alpine
@@ -205,14 +220,19 @@ services:
 
   payments:
     <<: *service-defaults
-    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}   # 2.0 or later: 1.0 only knows SQLite
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}   # 3.0 or later: verifies the JWTs of Auth
     ports:
       - "8085:8085"
-    environment:
+    environment: &payments-env
       <<: *common-env
       ORDERS_URL: http://orders:8084
       DATABASE_URL: postgresql://payments:${PAYMENTS_DB_PASSWORD:-payments}@payments-db:5432/payments
-    depends_on:
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+    volumes:
+      - jwt-public:/etc/jwt:ro
+    depends_on: &payments-depends-on
+      jwt-public-key:
+        condition: service_completed_successfully
       payments-db:
         condition: service_healthy
       orders:
@@ -221,6 +241,23 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+
+  # Lab 9 (Q9): Payments over mTLS on 8445, for the refunds asked by Orders. Same image,
+  # port not published. Not started by default, because Orders does not call it yet:
+  #   python services/payments/tools/generate_certs.py       once, after make_secrets.sh
+  #   docker compose --profile mtls up -d payments-mtls
+  payments-mtls:
+    <<: *service-defaults
+    profiles: [mtls]
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}
+    command: ["python", "mtls_server.py"]
+    environment:
+      <<: *payments-env
+      TLS_DIR: /etc/tls
+    volumes:
+      - jwt-public:/etc/jwt:ro
+      - ./services/payments/certs/server:/etc/tls:ro
+    depends_on: *payments-depends-on
 
   shipping:
     <<: *service-defaults
@@ -309,6 +346,7 @@ volumes:
   catalog-data:
   inventory-data:
   orders-data:
+  jwt-public:                   # Lab 9, public key of Auth
   payments-pgdata:              # Lab 8, replaces payments-data (SQLite)
   shipping-data:
   analytics-data:

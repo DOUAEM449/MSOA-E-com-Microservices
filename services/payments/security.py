@@ -24,8 +24,8 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 logger = logging.getLogger(__name__)
 
-# Contract with Auth (docs/lab9-payments-answers.md, Q4b).
-ISSUER = "msoa-auth"
+# Contract of the tokens signed by Auth (services/auth/jwt_guard.py).
+ISSUER = "auth-service"
 AUDIENCE = "msoa-api"
 # Fixed here and never read from the token, or an attacker could choose "none",
 # or HS256 with the public key as the secret.
@@ -36,7 +36,10 @@ USER_ROLES = {"CUSTOMER", "ADMIN"}
 READ_SCOPE = "payments:read"
 REFUND_CLIENT = "orders"
 
-DEFAULT_PUBLIC_KEY_FILE = Path(__file__).resolve().parent / "certs" / "jwt_public.pem"
+# In the repository. Containers set JWT_PUBLIC_KEY_FILE.
+DEFAULT_PUBLIC_KEY_FILE = (
+    Path(__file__).resolve().parents[1] / "auth" / "secrets" / "jwt" / "public.pem"
+)
 
 
 @dataclass(frozen=True)
@@ -76,7 +79,7 @@ class TokenVerifier:
         if not path.is_file():
             raise RuntimeError(
                 f"Public key of Auth not found: {path}. Set JWT_PUBLIC_KEY_FILE, "
-                "or run: python tools/generate_certs.py"
+                "or run: bash services/auth/make_secrets.sh"
             )
         return cls(path.read_bytes())
 

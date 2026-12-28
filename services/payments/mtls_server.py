@@ -16,7 +16,8 @@ from pathlib import Path
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-CERTS = Path(__file__).resolve().parent / "certs"
+# tls.crt and tls.key of Payments, and ca.crt: only clients signed by this CA may connect.
+DEFAULT_TLS_DIR = Path(__file__).resolve().parent / "certs" / "server"
 
 
 class ClientCertificateProtocol(H11Protocol):
@@ -34,14 +35,15 @@ class ClientCertificateProtocol(H11Protocol):
 
 
 def server_config(app="main:app", host: str = "0.0.0.0", port: int = 8445) -> uvicorn.Config:
+    tls = Path(os.getenv("TLS_DIR") or DEFAULT_TLS_DIR)
     return uvicorn.Config(
         app,
         host=host,
         port=port,
         http=ClientCertificateProtocol,
-        ssl_certfile=os.getenv("TLS_CERT_FILE", str(CERTS / "payments.crt")),
-        ssl_keyfile=os.getenv("TLS_KEY_FILE", str(CERTS / "payments.key")),
-        ssl_ca_certs=os.getenv("TLS_CA_FILE", str(CERTS / "ca.crt")),
+        ssl_certfile=str(tls / "tls.crt"),
+        ssl_keyfile=str(tls / "tls.key"),
+        ssl_ca_certs=str(tls / "ca.crt"),
         ssl_cert_reqs=ssl.CERT_REQUIRED,  # this line makes TLS mutual
     )
 

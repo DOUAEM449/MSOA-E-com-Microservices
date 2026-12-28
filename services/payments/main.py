@@ -1,10 +1,11 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Optional
 
 import httpx
+import psycopg
 import uvicorn
 
 from fastapi import FastAPI, Request
@@ -13,11 +14,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from database import DATABASE_PATH, DatabasePath, initialize_database
+from database import database_url as configured_database_url
+from database import open_pool
 from schemas import PaymentCreate
 from messaging import ShipmentRequestPublisher
 import payments_service
-from events import close_producer
+from events import OutboxRelay
 
 
 logging.basicConfig(
@@ -27,15 +29,33 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+SETTLE_INTERVAL_SECONDS = 15
+
+
+async def _settle_periodically(application: FastAPI) -> None:
+    """Every replica does this; a stale payment is taken by only one of them."""
+    while True:
+        await asyncio.sleep(SETTLE_INTERVAL_SECONDS)
+        try:
+            await payments_service.settle_stale_payments(
+                application.state.pool,
+                application.state.http_client,
+                application.state.orders_url,
+                application.state.shipment_publisher,
+            )
+        except Exception:
+            logger.exception("Could not settle the stale payments, will try again")
+
 
 def create_app(
-    database_path: Optional[DatabasePath] = None,
+    database_url: Optional[str] = None,
     orders_url: Optional[str] = None,
     http_transport: Optional[httpx.AsyncBaseTransport] = None,
     shipment_publisher: Optional[ShipmentRequestPublisher] = None,
+    publish_events: bool = True,
 ) -> FastAPI:
 
-    resolved_database_path = Path(database_path or DATABASE_PATH)
+    resolved_database_url = database_url or configured_database_url()
 
     resolved_orders_url = (
         orders_url
@@ -45,9 +65,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
 
-        initialize_database(resolved_database_path)
-
-        application.state.database_path = resolved_database_path
+        # Fails if PostgreSQL stays unreachable: Docker then restarts the service.
+        application.state.pool = await asyncio.to_thread(
+            open_pool, resolved_database_url
+        )
         application.state.orders_url = resolved_orders_url
 
         application.state.http_client = httpx.AsyncClient(
@@ -62,18 +83,27 @@ def create_app(
         application.state.shipment_publisher = (
             shipment_publisher or ShipmentRequestPublisher()
         )
+        settle_task = asyncio.create_task(_settle_periodically(application))
+        # Lab 8: sends the events of payments_outbox to Kafka (off in the tests).
+        relay = OutboxRelay(application.state.pool) if publish_events else None
+        if relay:
+            relay.start()
         try:
             yield
 
         finally:
-            close_producer()
+            settle_task.cancel()
+            await asyncio.gather(settle_task, return_exceptions=True)
+            if relay:
+                await asyncio.to_thread(relay.stop)
             await application.state.http_client.aclose()
             application.state.shipment_publisher.close()
+            await asyncio.to_thread(application.state.pool.close)
 
     application = FastAPI(
         title="Payments Service",
         description="Processes payments for customer orders.",
-        version="1.0.0",
+        version="2.0.0",
         lifespan=lifespan,
     )
 
@@ -140,6 +170,21 @@ def create_app(
             headers=exc.headers,
         )
 
+    # Database unreachable: refuse the request rather than answer without
+    # knowing whether the order is already paid (consistency before availability).
+    @application.exception_handler(psycopg.OperationalError)
+    async def database_exception_handler(
+        _request: Request,
+        exc: psycopg.OperationalError
+    ) -> JSONResponse:
+
+        logger.error("Database error: %s", exc)
+
+        return JSONResponse(
+            status_code=503,
+            content={"message": "Payments database is unavailable"},
+        )
+
     # Generic error handler
     @application.exception_handler(Exception)
     async def generic_exception_handler(
@@ -171,16 +216,14 @@ def create_app(
         return {"status": "UP"}
 
     @application.get("/api/payments")
-    async def list_payments() -> list:
-        return payments_service.list_payments(
-            application.state.database_path
-        )
+    def list_payments() -> list:
+        return payments_service.list_payments(application.state.pool)
 
     @application.get("/api/payments/order/{order_id}")
-    async def get_payment_by_order(order_id: str):
+    def get_payment_by_order(order_id: str):
 
         payment = payments_service.get_payment_by_order(
-            application.state.database_path,
+            application.state.pool,
             order_id,
         )
 
@@ -212,12 +255,32 @@ def create_app(
             )
 
         payment, error = await payments_service.create_payment(
-            application.state.database_path,
+            application.state.pool,
             application.state.http_client,
             application.state.orders_url,
             body.orderId.strip(),
             body.method.strip(),
             application.state.shipment_publisher,
+        )
+
+        if error:
+            status_code, detail = error
+
+            return JSONResponse(
+                status_code=status_code,
+                content=detail,
+            )
+
+        return payment
+
+    @application.post("/api/payments/order/{order_id}/refund")
+    async def refund_payment(order_id: str) -> dict:
+
+        payment, error = await payments_service.refund_payment(
+            application.state.pool,
+            application.state.http_client,
+            application.state.orders_url,
+            order_id,
         )
 
         if error:

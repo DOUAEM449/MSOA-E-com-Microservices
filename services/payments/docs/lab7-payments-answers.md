@@ -1,13 +1,13 @@
 # Lab 7 — Orchestration : service Payments (Taha)
 
-Fichiers : [`services/payments/k8s/`](../services/payments/k8s/) · preuves : [`lab7-evidence/taha/`](lab7-evidence/taha/)
+Fichiers : [`services/payments/k8s/`](../k8s/) · preuves : [`evidence/lab7/`](evidence/lab7/)
 Image : `tahakachmar/payments-service:1.0` (publiée au Lab 6) · cluster : **k3s v1.34.1** dans un conteneur Docker (1 nœud), tests du 16/12/2026.
 
-Payments a besoin d'Orders, de RabbitMQ et de Kafka. On utilise les fichiers de Douae : [`services/orders/k8s/`](../services/orders/k8s/) et [`k8s/infra/`](../k8s/infra/).
+Payments a besoin d'Orders, de RabbitMQ et de Kafka. On utilise les fichiers de Douae : [`services/orders/k8s/`](../../orders/k8s/) et [`k8s/infra/`](../../../k8s/infra/).
 
 ## Part II — Déploiement avec Kubernetes
 
-### Q2 — Deployment ([`deployment.yaml`](../services/payments/k8s/deployment.yaml))
+### Q2 — Deployment ([`deployment.yaml`](../k8s/deployment.yaml))
 
 **a.** Un **Deployment** : on y déclare l'état désiré, et son ReplicaSet recrée les Pods manquants. `apiVersion: apps/v1`, `kind: Deployment`.
 
@@ -35,15 +35,15 @@ Payments a besoin d'Orders, de RabbitMQ et de Kafka. On utilise les fichiers de 
 | CPU | `100m` | `500m` | 0,1 cœur couvre le repos et environ 11 requêtes/s par Pod. Sans limite, un seul Pod peut occuper un cœur complet ; à 0,5 cœur, il ne prive pas ses voisins. Pour plus de débit, on ajoute des réplicas. |
 | Mémoire | `96Mi` | `256Mi` | La requête vaut environ 2 fois la mesure. La limite (environ 6 fois) laisse de la place aux tampons Kafka et RabbitMQ ; au-delà, une fuite mémoire fait redémarrer ce Pod au lieu de saturer le nœud. |
 
-**h.** Fichier assemblé : [`deployment.yaml`](../services/payments/k8s/deployment.yaml), avec en plus `readinessProbe` et `livenessProbe` sur `/health`.
+**h.** Fichier assemblé : [`deployment.yaml`](../k8s/deployment.yaml), avec en plus `readinessProbe` et `livenessProbe` sur `/health`.
 
-> **Trois réplicas, une seule base.** C'est la contrainte `UNIQUE(order_id)` qui interdit deux paiements pour la même commande. Elle ne protège que les écritures faites dans **la même base**. Avec une base par Pod, un paiement serait aussi introuvable (404) sur les deux autres Pods. Les 3 Pods montent donc le même volume sur `/app/db` ([`pvc.yaml`](../services/payments/k8s/pvc.yaml)).
+> **Trois réplicas, une seule base.** C'est la contrainte `UNIQUE(order_id)` qui interdit deux paiements pour la même commande. Elle ne protège que les écritures faites dans **la même base**. Avec une base par Pod, un paiement serait aussi introuvable (404) sur les deux autres Pods. Les 3 Pods montent donc le même volume sur `/app/db` ([`pvc.yaml`](../k8s/pvc.yaml)).
 >
 > Vérifié : 6 paiements de la même commande envoyés en parallèle aux 3 Pods donnent toujours **un seul 201 et cinq 409** (5 essais sur 5).
 >
 > Limite : cela fonctionne parce que le cluster n'a qu'un nœud. Sur cinq serveurs réels, il faudrait un serveur de base de données (PostgreSQL).
 
-### Q3 — Service ([`service.yaml`](../services/payments/k8s/service.yaml))
+### Q3 — Service ([`service.yaml`](../k8s/service.yaml))
 
 **a.** Un **Service** : un nom DNS et une IP stables devant des Pods dont les IP changent. `apiVersion: v1`, `kind: Service`.
 
@@ -55,9 +55,9 @@ Payments a besoin d'Orders, de RabbitMQ et de Kafka. On utilise les fichiers de 
 
 **e.** **`ClusterIP`**. Le frontend passe par l'API Gateway, qui est dans le cluster. Payments traite des paiements : il ne doit pas être joignable directement de l'extérieur.
 
-**f.** Fichier assemblé : [`service.yaml`](../services/payments/k8s/service.yaml).
+**f.** Fichier assemblé : [`service.yaml`](../k8s/service.yaml).
 
-### Q4 — Déploiement et validation ([`q4-payments.txt`](lab7-evidence/taha/q4-payments.txt))
+### Q4 — Déploiement et validation ([`q4-payments.txt`](evidence/lab7/q4-payments.txt))
 
 **a.**
 ```bash
@@ -102,13 +102,13 @@ Catalog et Inventory tournaient avec 1 réplica chacun, à partir de leurs image
 
 ## Part III — Tolérance aux pannes et répartition de charge
 
-### Q5 — Stratégie ([`nginx.conf`](../services/payments/k8s/nginx.conf))
+### Q5 — Stratégie ([`nginx.conf`](../k8s/nginx.conf))
 
 **a.** **Round robin pondéré**. Les serveurs ont de 4 à 24 cœurs : un round robin simple enverrait autant de requêtes au plus faible qu'au plus puissant. Avec des poids, chaque réplica reçoit une part proportionnelle à la capacité de sa machine. `least_conn` seul ignore la capacité. `ip_hash` garde un client sur le même Pod, ce qui est inutile ici puisque la base est partagée.
 
 **b.** Poids **6 / 4 / 3** : les cœurs des serveurs E (24), D (16) et C (12), divisés par 4. Le serveur A (4 cœurs), celui qui tombait sous la charge, ne reçoit pas de réplica. Ce sont les poids d'Auth et d'Orders. Notre cluster n'a qu'un nœud : l'association Pod / serveur est simulée.
 
-### Q6 — NGINX dans Kubernetes ([`nginx.yaml`](../services/payments/k8s/nginx.yaml))
+### Q6 — NGINX dans Kubernetes ([`nginx.yaml`](../k8s/nginx.yaml))
 
 **a.** `kubectl get pods -l app=payments -o custom-columns=NAME:.metadata.name,IP:.status.podIP` ; les trois IP vont dans le bloc `upstream` de `nginx.conf`. Elles changent à chaque déploiement : il faut les remplacer avant de refaire le test.
 
@@ -120,7 +120,7 @@ kubectl apply -f services/payments/k8s/nginx.yaml
 
 **c.** Service `payments-nginx`, type `NodePort`, port **30085**. Si le cluster ne publie pas ce port sur Windows : `kubectl port-forward svc/payments-nginx 18080:80`.
 
-**d.** 130 requêtes, comptées avec l'en-tête `X-Upstream` ([`q6d-nginx-weights.txt`](lab7-evidence/taha/q6d-nginx-weights.txt)) :
+**d.** 130 requêtes, comptées avec l'en-tête `X-Upstream` ([`q6d-nginx-weights.txt`](evidence/lab7/q6d-nginx-weights.txt)) :
 
 | Pod | Poids | Attendu | Obtenu |
 |---|---|---|---|
@@ -130,7 +130,7 @@ kubectl apply -f services/payments/k8s/nginx.yaml
 
 Un paiement à travers NGINX répond aussi 201, puis 409 la deuxième fois, depuis un **autre** Pod.
 
-### Q7 — Tolérance aux pannes ([`q7-reconciliation.txt`](lab7-evidence/taha/q7-reconciliation.txt))
+### Q7 — Tolérance aux pannes ([`q7-reconciliation.txt`](evidence/lab7/q7-reconciliation.txt))
 
 **a.** État désiré : `spec.replicas = 3`. État réel : `status.readyReplicas = 3`.
 
@@ -147,7 +147,7 @@ Un paiement à travers NGINX répond aussi 201, puis 409 la deuxième fois, depu
 
 Le préfixe (Deployment + ReplicaSet) est le même, le suffixe et l'IP sont nouveaux. Le nouveau Pod lit bien un paiement fait avant sa création, grâce au volume partagé.
 
-**e.** **Non** ([`q7e-nginx-after-failure.txt`](lab7-evidence/taha/q7e-nginx-after-failure.txt)). Sur 40 requêtes : 34 réussissent sur les deux anciens Pods, **6 échouent** (délai de 4 s dépassé) et le nouveau Pod n'en reçoit **aucune**.
+**e.** **Non** ([`q7e-nginx-after-failure.txt`](evidence/lab7/q7e-nginx-after-failure.txt)). Sur 40 requêtes : 34 réussissent sur les deux anciens Pods, **6 échouent** (délai de 4 s dépassé) et le nouveau Pod n'en reçoit **aucune**.
 
 `nginx.conf` contient des IP fixes, lues au démarrage : NGINX essaie encore 10.42.0.16, qui n'existe plus, et ne connaît pas 10.42.0.21. Les échecs ne durent pas, car après une erreur de connexion NGINX écarte cette adresse pendant 10 s (`max_fails=1`, `fail_timeout=10s` par défaut), puis la réessaie. On tourne donc avec 2 réplicas sur 3, alors que Kubernetes en a rétabli 3.
 

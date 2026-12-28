@@ -288,6 +288,54 @@
           "path": ["api", "payments"]
         }
       }
+    },
+    {
+      "name": "Refund payment - 404 no payment",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
+              "pm.test(\"Error schema {message}\", () => pm.expect(Object.keys(pm.response.json())).to.eql([\"message\"]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/payments/order/order-does-not-exist/refund",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "payments", "order", "order-does-not-exist", "refund"]
+        }
+      }
+    },
+    {
+      "name": "Refund payment - 409 order not cancelled",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Error schema {message}\", () => pm.expect(Object.keys(pm.response.json())).to.eql([\"message\"]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/payments/order/{{paidOrderId}}/refund",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "payments", "order", "{{paidOrderId}}", "refund"]
+        }
+      }
     }
   ],
   "variable": [

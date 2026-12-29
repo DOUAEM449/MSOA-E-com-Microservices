@@ -4,6 +4,7 @@
 # so the leader can deploy without the source code. Image names come from
 # .env (copy .env.example to .env and put each member's Docker Hub image).
 #
+#   bash services/auth/make_secrets.sh          once: JWT keys of Auth (Lab 9, Git Bash)
 #   docker compose config                       validate this file        (Q13a)
 #   docker compose up -d --pull missing         pull missing images + start everything (Q13b)
 #   docker compose ps                           status
@@ -13,7 +14,7 @@
 #   docker compose -f compose.yaml -f compose.build.yaml up -d --build
 #
 # Brokers only, for the Lab 4 workflow with scripts/start-services.ps1:
-#   docker compose up -d rabbitmq kafka kafka-init kafka-ui
+#   docker compose up -d rabbitmq kafka kafka-init kafka-ui payments-db
 #
 # Ports published on the host (Q11b): the gateway (8080) is the single entry point
 # for the frontend. The direct service ports 8081-8087 and the broker UIs are kept
@@ -108,7 +109,8 @@ services:
   # ---------------------------------------------------------------- microservices
   # Each service keeps its usual port inside the container, so the addresses
   # are the same as in the previous labs (only the host name changes).
-  # Each SQLite database lives in a named volume mounted on /app/db (Q12):
+  # Each SQLite database lives in a named volume mounted on /app/db (Q12)
+  # (Payments uses PostgreSQL since Lab 8, see payments-db):
   # on first start Docker copies schema.sql + seed.sql from the image into it,
   # and the data survives "docker compose down" and image upgrades.
 
@@ -138,6 +140,11 @@ services:
     environment:
       <<: *common-env
       AUTH_DATABASE_URL: postgresql://auth:${AUTH_DB_PASSWORD:-auth}@auth-db:5432/auth
+      JWT_PRIVATE_KEY_FILE: /etc/jwt/private.pem     # only Auth gets the private key
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+    volumes:
+      # Lab 9: created by services/auth/make_secrets.sh. Auth does not start without these keys.
+      - ./services/auth/secrets/jwt:/etc/jwt:ro
     depends_on:
       auth-db:
         condition: service_healthy
@@ -221,17 +228,37 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 8 (Q6): PostgreSQL database of the Payments service. Only Payments uses it.
+  payments-db:
+    image: postgres:16-alpine
+    container_name: msoa-payments-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: ${PAYMENTS_DB_PASSWORD:-payments}
+    ports:
+      - "127.0.0.1:5436:5432"     # this machine only: local workflow, tests and migration
+    volumes:
+      - payments-pgdata:/var/lib/postgresql/data   # survives restart and recreation
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
   payments:
     <<: *service-defaults
-    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}   # 2.0 or later: 1.0 only knows SQLite
     ports:
       - "8085:8085"
     environment:
       <<: *common-env
       ORDERS_URL: http://orders:8084
-    volumes:
-      - payments-data:/app/db
+      DATABASE_URL: postgresql://payments:${PAYMENTS_DB_PASSWORD:-payments}@payments-db:5432/payments
     depends_on:
+      payments-db:
+        condition: service_healthy
       orders:
         condition: service_started
       rabbitmq:
@@ -381,6 +408,6 @@ volumes:
   inventory-postgres-data:
   dashboard-postgres-data:
   orders-pgdata:
-  payments-data:
+  payments-pgdata:              # Lab 8, replaces payments-data (SQLite)
   shipping-data:
   analytics-pgdata:

@@ -1,0 +1,118 @@
+# Lab 8 - Q11: Payments in the saga, with the real services (17/12/2026)
+
+## A - Normal order: stock reserved, order created, paid
+{"productId":1,"stock":12}
+order eaaf3718-31ee-403c-a3a7-f16957d4979f
+{"productId":1,"stock":10}
+$ POST 8085/api/payments/order/eaaf3718-31ee-403c-a3a7-f16957d4979f/refund 
+{"message":"No payment found for order eaaf3718-31ee-403c-a3a7-f16957d4979f"}
+-> HTTP 404 (0.131553s)
+$ POST 8085/api/payments {"orderId":"eaaf3718-31ee-403c-a3a7-f16957d4979f","method":"CARD"}
+{"id":"payment-dbb34ae2","orderId":"eaaf3718-31ee-403c-a3a7-f16957d4979f","amount":16998.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-17T10:39:52Z"}
+-> HTTP 201 (0.767575s)
+
+## B - A refund is refused while the order is not cancelled
+$ POST 8085/api/payments/order/eaaf3718-31ee-403c-a3a7-f16957d4979f/refund 
+{"message":"Order eaaf3718-31ee-403c-a3a7-f16957d4979f is not cancelled (current: PAID)"}
+-> HTTP 409 (0.105945s)
+
+## C - The order is cancelled: Orders releases the stock, then the payment is refunded
+order status: CANCELLED
+{"productId":1,"stock":12}
+Without the compensation the payment would stay:
+$ GET 8085/api/payments/order/eaaf3718-31ee-403c-a3a7-f16957d4979f 
+{"id":"payment-dbb34ae2","orderId":"eaaf3718-31ee-403c-a3a7-f16957d4979f","amount":16998.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-17T10:39:52Z"}
+-> HTTP 200 (0.046378s)
+$ POST 8085/api/payments/order/eaaf3718-31ee-403c-a3a7-f16957d4979f/refund 
+{"id":"payment-dbb34ae2","orderId":"eaaf3718-31ee-403c-a3a7-f16957d4979f","amount":16998.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-17T10:39:52Z"}
+-> HTTP 200 (0.139766s)
+Sent again (idempotent):
+$ POST 8085/api/payments/order/eaaf3718-31ee-403c-a3a7-f16957d4979f/refund 
+{"id":"payment-dbb34ae2","orderId":"eaaf3718-31ee-403c-a3a7-f16957d4979f","amount":16998.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-17T10:39:52Z"}
+-> HTTP 200 (0.134056s)
+
+## D - Orders marks the order PAID but its answer is lost
+
+Payments 1.0 (Lab 7), order 72683c78-52a3-4e01-abec-a926d1c2e28d
+$ POST 18185/api/payments {"orderId":"72683c78-52a3-4e01-abec-a926d1c2e28d","method":"CARD"}
+{"message":"Orders service is unavailable, payment was not recorded"}
+-> HTTP 503 (6.788105s)
+order status: PAID
+$ GET 18185/api/payments/order/72683c78-52a3-4e01-abec-a926d1c2e28d 
+{"message":"No payment found for order 72683c78-52a3-4e01-abec-a926d1c2e28d"}
+-> HTTP 404 (0.274123s)
+
+Payments 2.0 (Lab 8), order c6bd74c0-520c-43fd-afbf-bb3c45d6171d
+$ POST 18285/api/payments {"orderId":"c6bd74c0-520c-43fd-afbf-bb3c45d6171d","method":"CARD"}
+{"id":"payment-d058f040","orderId":"c6bd74c0-520c-43fd-afbf-bb3c45d6171d","amount":16998.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-17T10:40:05Z"}
+-> HTTP 201 (5.965473s)
+order status: PAID
+$ GET 18285/api/payments/order/c6bd74c0-520c-43fd-afbf-bb3c45d6171d 
+{"id":"payment-d058f040","orderId":"c6bd74c0-520c-43fd-afbf-bb3c45d6171d","amount":16998.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-17T10:40:05Z"}
+-> HTTP 200 (0.275432s)
+
+## E - Orders gives no answer at all for 20 s: PENDING, then settled without any action
+order 0b83f139-b9aa-4796-a1ef-8434f410fb28
+$ POST 18385/api/payments {"orderId":"0b83f139-b9aa-4796-a1ef-8434f410fb28","method":"CARD"}
+{"message":"Payment for order 0b83f139-b9aa-4796-a1ef-8434f410fb28 is being verified, check its status in a moment"}
+-> HTTP 503 (10.628961s)
+$ GET 8085/api/payments/order/0b83f139-b9aa-4796-a1ef-8434f410fb28 
+{"id":"payment-a048dd50","orderId":"0b83f139-b9aa-4796-a1ef-8434f410fb28","amount":16998.0,"method":"CARD","status":"PENDING","createdAt":"2026-12-17T10:40:14Z"}
+-> HTTP 200 (0.048259s)
+... about 26 s later:
+$ GET 8085/api/payments/order/0b83f139-b9aa-4796-a1ef-8434f410fb28 
+{"id":"payment-a048dd50","orderId":"0b83f139-b9aa-4796-a1ef-8434f410fb28","amount":16998.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-17T10:40:14Z"}
+-> HTTP 200 (0.085377s)
+
+## F - 6 simultaneous payments of one order, on 2 replicas sharing the database (5 orders)
+order 9291bbf2-f4bb-48c9-99c8-61343029957a
+  port 8085 -> HTTP 409
+  port 8085 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 8085 -> HTTP 201
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+order 5d8bde43-26a3-4137-9d41-1b9f8e28301e
+  port 8085 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 8085 -> HTTP 201
+  port 8085 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+order 4f76b4da-0631-4f80-a488-fe0cdfe7cbfd
+  port 8085 -> HTTP 409
+  port 8085 -> HTTP 201
+  port 8085 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+order 8330870f-bccc-49a9-ba1f-bf4a84d32dd3
+  port 8085 -> HTTP 409
+  port 8085 -> HTTP 201
+  port 8085 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+order 2a4b2b35-64e8-4cf6-a86d-07f8707e2ccf
+  port 8085 -> HTTP 409
+  port 8085 -> HTTP 201
+  port 8085 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+  port 18485 -> HTTP 409
+payments=# SELECT count(*) AS payments, count(DISTINCT order_id) AS orders FROM payments
+ payments | orders 
+----------+--------
+       12 |     12
+(1 row)
+
+## G - PostgreSQL is down: the payment is refused (CP), the service recovers by itself
+msoa-payments-db
+$ POST 8085/api/payments {"orderId":"a308ba2b-941d-4765-9170-2de803a8031b","method":"CARD"}
+{"message":"Payments database is unavailable"}
+-> HTTP 503 (5.046458s)
+order status: PENDING_PAYMENT
+msoa-payments-db
+$ POST 8085/api/payments {"orderId":"a308ba2b-941d-4765-9170-2de803a8031b","method":"CARD"}
+{"id":"payment-3c366dda","orderId":"a308ba2b-941d-4765-9170-2de803a8031b","amount":16998.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-17T10:41:28Z"}
+-> HTTP 201 (0.233473s)

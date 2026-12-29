@@ -1,13 +1,13 @@
 # Lab 6 — Conteneurisation du service Payments (Taha)
 
-Service : `services/payments` · port **8085** · fichiers : [`Dockerfile`](../services/payments/Dockerfile), [`.dockerignore`](../services/payments/.dockerignore)
+Service : `services/payments` · port **8085** · fichiers : [`Dockerfile`](../Dockerfile), [`.dockerignore`](../.dockerignore)
 
 ## Q4 — Environnement d'exécution
 
 **a. Langage, version, dépendances**
 
 - Langage : **Python 3.12**.
-- Dépendances ([`requirements.txt`](../services/payments/requirements.txt)) :
+- Dépendances ([`requirements.txt`](../requirements.txt)) :
   - `fastapi`, `uvicorn`, `pydantic` : API REST, serveur ASGI, validation ;
   - `httpx` : appels HTTP vers Orders ;
   - `pika` : message `ShipmentRequested` vers RabbitMQ ;
@@ -99,7 +99,7 @@ docker run -d --name payments -p 8085:8085 -v payments-data:/app/db payments-ser
 
 Pour pouvoir payer, le conteneur doit aussi être sur le réseau d'Orders, avec `ORDERS_URL=http://orders:8084` : c'est ce que fait `compose.yaml`.
 
-**c. Tests** (10/12/2026, Docker 29.1.3, port hôte 18095). Sortie complète : [`runtime.txt`](lab6-evidence/payments/runtime.txt).
+**c. Tests** (10/12/2026, Docker 29.1.3, port hôte 18095). Sortie complète : [`runtime.txt`](evidence/lab6/runtime.txt).
 
 | Test | Résultat |
 |---|---|
@@ -127,7 +127,7 @@ docker tag payments-service:1.0 tahakachmar/payments-service:1.0
 docker push tahakachmar/payments-service:1.0
 ```
 
-Image publiée dans un dépôt **public** : [`tahakachmar/payments-service:1.0`](https://hub.docker.com/r/tahakachmar/payments-service). Le manifeste est lisible sans compte, avec le même digest que le push (voir [`publication.txt`](lab6-evidence/payments/publication.txt)).
+Image publiée dans un dépôt **public** : [`tahakachmar/payments-service:1.0`](https://hub.docker.com/r/tahakachmar/payments-service). Le manifeste est lisible sans compte, avec le même digest que le push (voir [`publication.txt`](evidence/lab6/publication.txt)).
 
 Un coéquipier peut vérifier avec :
 

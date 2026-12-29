@@ -1,17 +1,16 @@
 import hashlib
 import hmac
-import os
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 import bcrypt
 from fastapi import HTTPException
 from psycopg.errors import UniqueViolation
 
+import tokens
 from database import transaction
+from jwt_guard import bearer_token, current_claims
 from schemas import RegisterRequest, LoginRequest, UserResponse
-
-SESSION_TTL = timedelta(hours=float(os.getenv("AUTH_SESSION_TTL_HOURS", "24")))
 
 BCRYPT_ROUNDS = 12
 
@@ -93,7 +92,7 @@ def authenticate_user(req: LoginRequest):
     old_hash = user.pop("password_hash")
     new_hash = hash_password(req.password) if _is_legacy_sha256(old_hash) else None
 
-    token = f"token-{uuid.uuid4()}"
+    token = tokens.user_token(user)
     with transaction() as conn:
         if new_hash:
             conn.execute(
@@ -103,39 +102,34 @@ def authenticate_user(req: LoginRequest):
         conn.execute("DELETE FROM sessions WHERE expires_at <= now()")
         conn.execute(
             "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (%s, %s, %s)",
-            (_hash_token(token), user["id"], datetime.now(timezone.utc) + SESSION_TTL),
+            (_hash_token(token), user["id"], datetime.now(timezone.utc) + tokens.USER_TTL),
         )
     return user, token
 
 
-def _read_token(raw_authorization: str = None, token_param: str = None):
-    if raw_authorization:
-        value = raw_authorization.strip().strip('"').strip("'")
-        return value.split(" ", 1)[1].strip() if value.startswith("Bearer ") else value
-    if token_param:
-        return token_param.strip().strip('"').strip("'")
-    return None
-
-
-def get_user_by_token(raw_authorization: str = None, token_param: str = None) -> dict:
-    token = _read_token(raw_authorization, token_param)
-    if not token:
-        raise HTTPException(status_code=401, detail="Missing or invalid token.")
-
+def get_user_by_token(authorization: str | None) -> dict:
+    """The signature proves who the user is; the session row proves they did not log out."""
+    claims = current_claims(authorization)
     with transaction() as conn:
         user = conn.execute(
             "SELECT u.id, u.name, u.email, u.role FROM sessions s JOIN users u ON u.id = s.user_id "
-            "WHERE s.token_hash = %s AND s.expires_at > now()",
-            (_hash_token(token),),
+            "WHERE s.token_hash = %s AND s.user_id = %s AND s.expires_at > now()",
+            (_hash_token(bearer_token(authorization)), claims["sub"]),
         ).fetchone()
     if not user:
         raise HTTPException(status_code=401, detail="Session expired or invalid token.")
     return user
 
 
-def logout_user(raw_authorization: str = None, token_param: str = None):
-    token = _read_token(raw_authorization, token_param)
+def logout_user(authorization: str | None) -> dict:
+    # Idempotent: no error for a missing, malformed or already closed token.
+    token = (authorization or "").partition(" ")[2].strip()
     if token:
         with transaction() as conn:
             conn.execute("DELETE FROM sessions WHERE token_hash = %s", (_hash_token(token),))
     return {"success": True}
+
+
+def list_users() -> list[dict]:
+    with transaction() as conn:
+        return conn.execute("SELECT id, name, email, role FROM users ORDER BY created_at, id").fetchall()

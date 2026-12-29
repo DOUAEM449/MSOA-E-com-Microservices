@@ -15,9 +15,9 @@ from test_payments import ORDER_PENDING, FakePublisher, make_client
 # ── Integration with POST /api/payments ─────────────────────────
 
 
-def test_successful_payment_publishes_shipment_request(tmp_path: Path) -> None:
+def test_successful_payment_publishes_shipment_request(db_url: str) -> None:
     publisher = FakePublisher()
-    with make_client(tmp_path, publisher=publisher) as client:
+    with make_client(db_url, publisher=publisher) as client:
         resp = client.post("/api/payments", json={"orderId": "order-001", "method": "CARD"})
 
     assert resp.status_code == 201
@@ -32,28 +32,28 @@ def test_successful_payment_publishes_shipment_request(tmp_path: Path) -> None:
     assert message["occurredAt"].endswith("Z")
 
 
-def test_failed_patch_does_not_publish(tmp_path: Path) -> None:
+def test_failed_patch_does_not_publish(db_url: str) -> None:
     publisher = FakePublisher()
-    with make_client(tmp_path, patch_status=500, publisher=publisher) as client:
+    with make_client(db_url, patch_status=500, publisher=publisher) as client:
         resp = client.post("/api/payments", json={"orderId": "order-001", "method": "CARD"})
 
     assert resp.status_code == 502
     assert publisher.messages == []
 
 
-def test_order_not_pending_does_not_publish(tmp_path: Path) -> None:
+def test_order_not_pending_does_not_publish(db_url: str) -> None:
     publisher = FakePublisher()
     order = {**ORDER_PENDING, "status": "PAID"}
-    with make_client(tmp_path, order=order, publisher=publisher) as client:
+    with make_client(db_url, order=order, publisher=publisher) as client:
         resp = client.post("/api/payments", json={"orderId": "order-001", "method": "CARD"})
 
     assert resp.status_code == 409
     assert publisher.messages == []
 
 
-def test_rabbitmq_down_still_returns_201(tmp_path: Path) -> None:
+def test_rabbitmq_down_still_returns_201(db_url: str) -> None:
     publisher = FakePublisher(result=False)
-    with make_client(tmp_path, publisher=publisher) as client:
+    with make_client(db_url, publisher=publisher) as client:
         resp = client.post("/api/payments", json={"orderId": "order-001", "method": "CARD"})
         stored = client.get("/api/payments/order/order-001")
 
@@ -61,17 +61,17 @@ def test_rabbitmq_down_still_returns_201(tmp_path: Path) -> None:
     assert stored.status_code == 200
 
 
-def test_publisher_crash_still_returns_201(tmp_path: Path) -> None:
+def test_publisher_crash_still_returns_201(db_url: str) -> None:
     publisher = FakePublisher(error=RuntimeError("boom"))
-    with make_client(tmp_path, publisher=publisher) as client:
+    with make_client(db_url, publisher=publisher) as client:
         resp = client.post("/api/payments", json={"orderId": "order-001", "method": "CARD"})
 
     assert resp.status_code == 201
 
 
-def test_publisher_closed_on_shutdown(tmp_path: Path) -> None:
+def test_publisher_closed_on_shutdown(db_url: str) -> None:
     publisher = FakePublisher()
-    with make_client(tmp_path, publisher=publisher):
+    with make_client(db_url, publisher=publisher):
         pass
     assert publisher.closed
 

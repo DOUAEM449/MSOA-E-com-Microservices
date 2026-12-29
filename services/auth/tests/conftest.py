@@ -5,10 +5,13 @@ AUTH_TEST_DATABASE_URL selects another server; its database name must end with _
 """
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 import psycopg
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
@@ -20,6 +23,29 @@ TEST_DB = conninfo_to_dict(TEST_URL)["dbname"]
 if not TEST_DB.endswith("_test"):
     raise RuntimeError("The tests delete data: the database name must end with _test")
 os.environ["AUTH_DATABASE_URL"] = TEST_URL
+
+
+def new_private_key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def private_pem(key) -> bytes:
+    return key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+                             serialization.NoEncryption())
+
+
+def public_pem(key) -> bytes:
+    return key.public_key().public_bytes(serialization.Encoding.PEM,
+                                         serialization.PublicFormat.SubjectPublicKeyInfo)
+
+
+# Lab 9: a key pair made for this test run only.
+SIGNING_KEY = new_private_key()
+_KEYS = Path(tempfile.mkdtemp(prefix="auth-test-keys-"))
+(_KEYS / "private.pem").write_bytes(private_pem(SIGNING_KEY))
+(_KEYS / "public.pem").write_bytes(public_pem(SIGNING_KEY))
+os.environ["JWT_PRIVATE_KEY_FILE"] = str(_KEYS / "private.pem")
+os.environ["JWT_PUBLIC_KEY_FILE"] = str(_KEYS / "public.pem")
 
 from main import app  # noqa: E402
 
@@ -38,7 +64,7 @@ def test_database():
 def db():
     """Direct connection, on an empty database."""
     with psycopg.connect(TEST_URL, autocommit=True) as conn:
-        conn.execute("DROP TABLE IF EXISTS sessions, users")
+        conn.execute("DROP TABLE IF EXISTS sessions, users, oauth_clients")
         yield conn
 
 

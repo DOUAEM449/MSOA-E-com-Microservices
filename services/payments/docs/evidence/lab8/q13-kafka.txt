@@ -1,0 +1,21 @@
+# Lab 8 - Q13: Payments events in Kafka (17/12/2026)
+
+## Events published by Payments in ecommerce-events (read from the beginning)
+eaaf3718-31ee-403c-a3a7-f16957d4979f	{"eventId": "ee494174-9bc4-4988-9ee6-c296794b1615", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-17T10:39:52.187Z", "orderId": "eaaf3718-31ee-403c-a3a7-f16957d4979f", "data": {"paymentId": "payment-dbb34ae2", "amount": 16998.0, "method": "CARD"}}
+eaaf3718-31ee-403c-a3a7-f16957d4979f	{"eventId": "710f520e-7b84-4dd9-a8db-595146016a34", "eventType": "PaymentRefunded", "source": "payments", "occurredAt": "2026-12-17T10:39:54.686Z", "orderId": "eaaf3718-31ee-403c-a3a7-f16957d4979f", "data": {"paymentId": "payment-dbb34ae2", "amount": 16998.0, "method": "CARD"}}
+0b83f139-b9aa-4796-a1ef-8434f410fb28	{"eventId": "daca91da-39ce-4881-8cea-85593255557b", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-17T10:40:51.370Z", "orderId": "0b83f139-b9aa-4796-a1ef-8434f410fb28", "data": {"paymentId": "payment-a048dd50", "amount": 16998.0, "method": "CARD"}}
+e83086de-d35f-465b-8145-4941f37673bb	{"eventId": "143c1487-cfeb-4cd4-9b5c-6dd52a7c11e9", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-17T10:42:04.272Z", "orderId": "e83086de-d35f-465b-8145-4941f37673bb", "data": {"paymentId": "payment-4430b52e", "amount": 16998.0, "method": "CARD"}}
+a308ba2b-941d-4765-9170-2de803a8031b	{"eventId": "0419d312-13b5-4336-ab83-4c516759b534", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-17T10:41:28.880Z", "orderId": "a308ba2b-941d-4765-9170-2de803a8031b", "data": {"paymentId": "payment-3c366dda", "amount": 16998.0, "method": "CARD"}}
+c6bd74c0-520c-43fd-afbf-bb3c45d6171d	{"eventId": "2d187d0a-2dff-4bb5-8152-a4996526743f", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-17T10:40:11.187Z", "orderId": "c6bd74c0-520c-43fd-afbf-bb3c45d6171d", "data": {"paymentId": "payment-d058f040", "amount": 16998.0, "method": "CARD"}}
+bd333ffc-bc0f-4cc5-ad79-2c6747162e8b	{"eventId": "7c7f23ab-c81a-4ad9-bc4d-8562204aa769", "eventType": "PaymentCompleted", "source": "payments", "occurredAt": "2026-12-17T10:41:04.480Z", "orderId": "bd333ffc-bc0f-4cc5-ad79-2c6747162e8b", "data": {"paymentId": "payment-298ccf87", "amount": 16998.0, "method": "CARD"}}
+
+## Analytics (Lab 4) already receives them, without any change
+$ GET 8087/api/analytics/summary 
+{"totalEvents":26,"totalOrdersTracked":7,"eventsByType":{"OrderCreated":7,"OrderStatusChanged":7,"PaymentCompleted":6,"PaymentRefunded":1,"ShipmentCreated":5},"eventsBySource":{"orders":14,"payments":7,"shipping":5}}
+-> HTTP 200 (0.162649s)
+$ GET 8087/api/analytics/events?event_type=PaymentRefunded 
+{"count":1,"events":[{"eventId":"710f520e-7b84-4dd9-a8db-595146016a34","eventType":"PaymentRefunded","source":"payments","occurredAt":"2026-12-17T10:39:54.686Z","orderId":"eaaf3718-31ee-403c-a3a7-f16957d4979f","data":{"paymentId":"payment-dbb34ae2","amount":16998.0,"method":"CARD"},"receivedAt":"2026-12-17 10:39:54"}]}
+-> HTTP 200 (0.023888s)
+
+## Shipments created from the ShipmentRequested messages (RabbitMQ)
+5 shipments persisted

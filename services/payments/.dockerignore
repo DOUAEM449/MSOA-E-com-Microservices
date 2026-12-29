@@ -11,6 +11,7 @@ htmlcov/
 tests/
 postman/
 evidence/
+docs/
 # Local SQLite data: the container creates its own from db/schema.sql + db/seed.sql
 db/*.db
 db/*.db-journal

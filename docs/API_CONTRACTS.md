@@ -60,7 +60,7 @@ Success `200` :
 ```json
 {
   "user":{"id":"user-1","name":"Demo Customer","email":"demo@msoa.shop","role":"CUSTOMER"},
-  "token":"token-opaque"
+  "token":"<JWT signe RS256, valable 30 minutes>"
 }
 ```
 
@@ -70,7 +70,11 @@ Errors : `400` champ absent ou vide ; `401` `Invalid email or password.`
 
 Headers : `Authorization: Bearer <token>`
 
-Alternative compatible : `?token=<token>`.
+Depuis le Lab 9, `?token=<token>` n'est plus accepte.
+
+Les autres services verifient ce JWT sans appeler Auth, avec la cle publique et
+[`jwt_guard.py`](../services/auth/jwt_guard.py) : `iss` = `auth-service`, `aud` = `msoa-api`,
+`sub` = id utilisateur, `role` = `CUSTOMER` ou `ADMIN`.
 
 Success `200` : objet User.
 
@@ -330,6 +334,15 @@ puis demande le passage au statut `PAID`.
 
 Errors : `400` champ requis ; `404` commande absente ; `409` deja payee ou en double ;
 `502` reponse Orders invalide ; `503` Orders indisponible ; `500` erreur interne.
+
+### `POST /api/payments/order/{orderId}/refund` (Lab 8)
+
+Rembourse le paiement d'une commande `CANCELLED`. Aucun corps. Idempotent.
+
+Success `200` : Payment avec `"status":"REFUNDED"`.
+
+Errors : `404` aucun paiement ; `409` commande non annulee ou paiement `PENDING` ;
+`503` Orders ou base indisponible.
 
 ## 6. Shipping Service
 

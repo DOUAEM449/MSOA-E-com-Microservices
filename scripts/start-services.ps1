@@ -25,6 +25,13 @@ if ($Setup) {
     & (Join-Path $PSScriptRoot "setup-services.ps1")
 }
 
+# Lab 9: Auth signs JWTs with its private key; every service can verify them with the public key.
+$jwtDirectory = Join-Path $repoRoot "services\auth\secrets\jwt"
+if (-not (Test-Path (Join-Path $jwtDirectory "private.pem"))) {
+    throw "The JWT keys of Auth are missing. Run once in Git Bash: bash services/auth/make_secrets.sh"
+}
+$env:JWT_PUBLIC_KEY_FILE = Join-Path $jwtDirectory "public.pem"
+
 $started = @()
 
 foreach ($service in $services) {
@@ -59,6 +66,13 @@ foreach ($service in $services) {
 
     $stdoutLog = Join-Path $logDirectory "$($service.Name).out.log"
     $stderrLog = Join-Path $logDirectory "$($service.Name).err.log"
+
+    # Only Auth is told where the private key is.
+    if ($service.Name -eq "auth") {
+        $env:JWT_PRIVATE_KEY_FILE = Join-Path $jwtDirectory "private.pem"
+    } else {
+        Remove-Item Env:JWT_PRIVATE_KEY_FILE -ErrorAction SilentlyContinue
+    }
 
     $process = Start-Process `
         -FilePath $python `

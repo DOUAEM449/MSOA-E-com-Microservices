@@ -1,39 +1,72 @@
-import sqlite3
+"""
+Lab 8 - PostgreSQL access of the Payments service (it was SQLite before).
+
+All replicas use the same database server, so UNIQUE(order_id) forbids paying
+an order twice whatever the replica that receives the request.
+"""
+
 import os
-from pathlib import Path
-from typing import Union
 
-DatabasePath = Union[str, Path]
+from psycopg.rows import dict_row
+from psycopg_pool import ConnectionPool
 
-DATABASE_PATH = os.path.join(os.path.dirname(__file__), "db", "payments.db")
+# Port 5436 is where compose.yaml publishes payments-db on this machine.
+DEFAULT_DATABASE_URL = "postgresql://payments:payments@127.0.0.1:5436/payments"
 
-SCHEMA_SQL = """\
-PRAGMA foreign_keys = ON;
+# updated_at tells how long a payment has been PENDING (see payments_service.py).
+SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS payments (
     id         TEXT PRIMARY KEY,
     order_id   TEXT NOT NULL UNIQUE,
-    amount     REAL NOT NULL CHECK(amount >= 0),
+    amount     NUMERIC(12,2) NOT NULL CHECK (amount >= 0),
     method     TEXT NOT NULL,
-    status     TEXT NOT NULL CHECK(status IN ('SUCCESS','FAILED','PENDING','REFUNDED')),
-    created_at TEXT NOT NULL
+    status     TEXT NOT NULL CHECK (status IN ('SUCCESS','FAILED','PENDING','REFUNDED')),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Events waiting to be sent to Kafka (see events.py).
+CREATE TABLE IF NOT EXISTS payments_outbox (
+    id         BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event      JSONB NOT NULL
 );
 """
 
+# Arbitrary key: only one replica at a time creates the tables.
+_SCHEMA_LOCK = 8085
 
-def initialize_database(path: DatabasePath) -> None:
-    """Create the payments table if it does not exist."""
-    db_path = Path(path)
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(db_path))
+
+def database_url() -> str:
+    return os.getenv("DATABASE_URL", DEFAULT_DATABASE_URL)
+
+
+def create_schema(conn) -> None:
+    """Create the tables if needed. The lock is released at the end of the transaction."""
+    conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK,))
+    conn.execute(SCHEMA_SQL)
+
+
+def open_pool(url: str) -> ConnectionPool:
+    """
+    Open the connection pool and create the tables.
+
+    `with pool.connection() as conn:` commits at the end of the block, or rolls
+    back on an exception. Each connection is checked before use, so the service
+    recovers by itself after a restart of PostgreSQL.
+    """
+    pool = ConnectionPool(
+        url,
+        min_size=1,
+        max_size=10,
+        timeout=5,
+        kwargs={"row_factory": dict_row, "connect_timeout": 5},
+        check=ConnectionPool.check_connection,
+        open=False,
+    )
     try:
-        conn.executescript(SCHEMA_SQL)
-    finally:
-        conn.close()
-
-
-def get_db(path: DatabasePath = DATABASE_PATH) -> sqlite3.Connection:
-    """Return a SQLite connection with Row factory enabled."""
-    conn = sqlite3.connect(str(path))
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+        pool.open(wait=True, timeout=30)
+        with pool.connection() as conn:
+            create_schema(conn)
+    except BaseException:
+        pool.close()
+        raise
+    return pool

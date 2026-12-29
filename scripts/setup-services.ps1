@@ -9,11 +9,11 @@ if (Test-Path (Join-Path $repoRoot "services\analytics\requirements.txt")) {
 # Lab 5: the API Gateway (single entry point on 8080).
 $services += "api-gateway"
 $requiredModules = @{
-    auth = @("fastapi", "uvicorn", "pydantic", "bcrypt")
+    auth = @("fastapi", "uvicorn", "pydantic", "bcrypt", "psycopg", "jwt", "cryptography", "python_multipart")
     catalog = @("fastapi", "uvicorn", "pydantic")
     inventory = @("fastapi", "uvicorn", "pydantic", "pytest", "httpx", "grpc", "grpc_tools")
     orders = @("fastapi", "uvicorn", "httpx", "pydantic", "grpc", "grpc_tools", "confluent_kafka")
-    payments = @("fastapi", "uvicorn", "httpx", "pydantic", "pika", "confluent_kafka")
+    payments = @("fastapi", "uvicorn", "httpx", "pydantic", "pika", "confluent_kafka", "psycopg", "psycopg_pool")
     shipping = @("fastapi", "uvicorn", "httpx", "pydantic", "pika", "confluent_kafka")
     analytics = @("fastapi", "uvicorn", "pydantic", "confluent_kafka")
     "api-gateway" = @("fastapi", "uvicorn", "httpx", "user_agents")

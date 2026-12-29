@@ -1,0 +1,38 @@
+# Lab 8 - Q13/Q14: outbox of Payments and the team's dashboard (23/12/2026)
+# Payments from this branch + Orders (Saga), Inventory and Dashboard from feat/lab8-cqrs (580633b)
+
+## 1 - Normal payment: the dashboard receives the revenue
+dashboard before: {'ordersByStatus': {}, 'revenue': 0.0, 'shipmentsByStatus': {}}
+order 0a3ca80d-e86c-475b-8000-a627f7fa7085 total=4299.0 PENDING_PAYMENT
+$ POST 8085/api/payments {"orderId": "0a3ca80d-e86c-475b-8000-a627f7fa7085", "method": "CARD"}
+{"id":"payment-4b4ea6f8","orderId":"0a3ca80d-e86c-475b-8000-a627f7fa7085","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-23T19:53:53Z"}
+-> HTTP 201 (0.58s)
+   (revenue updated: after 0.0s)
+dashboard: {'ordersByStatus': {'PAID': 1}, 'revenue': 4299.0, 'shipmentsByStatus': {}} | waiting events: 0
+
+## 2 - Order cancelled, then refunded (compensation called by hand)
+cancel -> CANCELLED
+$ POST 8085/api/payments/order/0a3ca80d-e86c-475b-8000-a627f7fa7085/refund 
+{"id":"payment-4b4ea6f8","orderId":"0a3ca80d-e86c-475b-8000-a627f7fa7085","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-23T19:53:53Z"}
+-> HTTP 200 (0.06s)
+   (revenue removed: after 0.0s)
+   (outbox empty: after 1.5s)
+dashboard: {'ordersByStatus': {'CANCELLED': 1}, 'revenue': 0.0, 'shipmentsByStatus': {}}
+
+## 3 - Kafka stopped, then Payments killed: no event is lost
+order 673a74fa-5d20-4828-97de-c1f1813c3a13 total=3499.0 PENDING_PAYMENT
+   (order visible: after 0.0s)
+kafka stopped
+$ POST 8085/api/payments {"orderId": "673a74fa-5d20-4828-97de-c1f1813c3a13", "method": "CARD"}
+{"id":"payment-8da2e138","orderId":"673a74fa-5d20-4828-97de-c1f1813c3a13","amount":3499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-23T19:53:58Z"}
+-> HTTP 201 (0.12s)
+waiting events: PaymentCompleted 673a74fa-5d20-4828-97de-c1f1813c3a13 cca3d5ce-ff1e-4924-88ae-27ca42f8fa6b
+dashboard (not informed yet): {'ordersByStatus': {'PENDING_PAYMENT': 1, 'CANCELLED': 1}, 'revenue': 0.0, 'shipmentsByStatus': {}}
+payments killed
+kafka and payments started again
+   (revenue updated: after 16.9s)
+   (outbox empty: after 0.4s)
+dashboard: {'ordersByStatus': {'PAID': 1, 'CANCELLED': 1}, 'revenue': 3499.0, 'shipmentsByStatus': {}}
+event cca3d5ce-ff1e-4924-88ae-27ca42f8fa6b applied 1 time
+
+All checks passed.

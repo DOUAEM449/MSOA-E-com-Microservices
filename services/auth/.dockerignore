@@ -17,3 +17,7 @@ db/*.db-journal
 # Secrets and VCS
 .env
 .git/
+# Private keys and certificates (Lab 9)
+secrets/
+# Not needed at runtime
+k8s/

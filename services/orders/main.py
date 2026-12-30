@@ -5,17 +5,20 @@ from contextlib import asynccontextmanager
 from typing import Optional
 
 import httpx
-from fastapi import FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from inventory_client import GrpcInventoryGateway, RestInventoryGateway
+import refunds
 import saga
+import tls
 from outbox import OutboxRelay
 from database import DATABASE_URL, create_pool, initialize_database
 from schemas import CreateOrderInput, OrderStatus, UpdateStatusInput
+from security import Caller, current_caller, load_public_key
 from service import (
     cancel_order,
     create_order,
@@ -57,8 +60,13 @@ def create_app(
         "INVENTORY_GRPC_ADDR", "127.0.0.1:50051"
     )
 
+    # Lab 9: https with TLS_DIR (only the certificate of Orders may refund). Empty: the
+    # refunds wait in the database.
+    payments_url = os.getenv("PAYMENTS_REFUND_URL", "").rstrip("/")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.jwt_public_key = load_public_key()
         database = create_pool(resolved_database_url)
         try:
             initialize_database(database)
@@ -93,13 +101,26 @@ def create_app(
                     logger.exception("Saga recovery failed, will retry")
                 await asyncio.sleep(30)
 
+        async def send_refunds() -> None:
+            verify = tls.client_context(os.environ["TLS_DIR"]) if payments_url.startswith("https") else True
+            async with httpx.AsyncClient(timeout=5.0, verify=verify) as client:
+                while True:
+                    try:
+                        await refunds.send_pending(database, client, payments_url)
+                    except Exception:
+                        logger.exception("Refunds not sent, will retry")
+                    await asyncio.sleep(2)
+
         recovery = asyncio.create_task(recover_sagas())
+        refund_sender = asyncio.create_task(send_refunds()) if payments_url else None
         relay = OutboxRelay(database)
         relay.start()
         try:
             yield
         finally:
             recovery.cancel()
+            if refund_sender:
+                refund_sender.cancel()
             relay.stop()
             await app.state.inventory.close()
             await app.state.http_client.aclose()
@@ -108,7 +129,7 @@ def create_app(
     application = FastAPI(
         title="Orders Service",
         description="Creates and manages customer orders.",
-        version="1.0.0",
+        version="3.0.0",
         lifespan=lifespan,
     )
     application.add_middleware(
@@ -173,15 +194,24 @@ def create_app(
         return {"status": "UP"}
 
     @application.get("/api/orders")
-    async def list_orders(user_id: str = Query(alias="userId", min_length=1)) -> list:
+    async def list_orders(
+        user_id: str = Query(alias="userId", min_length=1),
+        caller: Caller = Depends(current_caller),
+    ) -> list:
+        caller.require_user(user_id.strip())
         return get_orders(application.state.database, user_id.strip())
 
     @application.get("/api/orders/{order_id}")
-    async def read_order(order_id: str) -> dict:
-        return get_order(application.state.database, order_id)
+    async def read_order(order_id: str, caller: Caller = Depends(current_caller)) -> dict:
+        order = get_order(application.state.database, order_id)
+        caller.require_reader(order)
+        return order
 
     @application.post("/api/orders", status_code=201)
-    async def post_order(payload: CreateOrderInput) -> dict:
+    async def post_order(
+        payload: CreateOrderInput, caller: Caller = Depends(current_caller)
+    ) -> dict:
+        caller.require_user(payload.user_id)
         return await create_order(
             application.state.database,
             application.state.http_client,
@@ -192,8 +222,11 @@ def create_app(
 
     @application.patch("/api/orders/{order_id}/status")
     async def patch_order_status(
-        order_id: str, payload: UpdateStatusInput
+        order_id: str,
+        payload: UpdateStatusInput,
+        caller: Caller = Depends(current_caller),
     ) -> dict:
+        caller.require_status_change(OrderStatus(payload.status))
         return await update_order_status(
             application.state.database,
             application.state.inventory,
@@ -202,7 +235,10 @@ def create_app(
         )
 
     @application.post("/api/orders/{order_id}/cancel")
-    async def post_cancel_order(order_id: str) -> dict:
+    async def post_cancel_order(
+        order_id: str, caller: Caller = Depends(current_caller)
+    ) -> dict:
+        caller.require_user(get_order(application.state.database, order_id)["userId"])
         return await cancel_order(
             application.state.database,
             application.state.inventory,

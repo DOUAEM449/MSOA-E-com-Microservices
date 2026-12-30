@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import inventory_pb2  # noqa: E402
 import inventory_pb2_grpc  # noqa: E402
 from main import create_app  # noqa: E402
+from keys import ADMIN  # noqa: E402
 
 
 class FakeInventory(inventory_pb2_grpc.InventoryServiceServicer):
@@ -73,7 +74,7 @@ def _client(database_url, grpc_address):
         inventory_transport="grpc",
         inventory_grpc_address=grpc_address,
     )
-    return TestClient(app)
+    return TestClient(app, headers=ADMIN)
 
 
 def _order(quantity):

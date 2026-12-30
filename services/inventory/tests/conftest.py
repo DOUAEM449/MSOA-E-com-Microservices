@@ -65,3 +65,27 @@ def postgres_test_db(monkeypatch):
             )
 
     yield
+
+
+@pytest.fixture
+def make_token(monkeypatch, tmp_path):
+    """A throw-away key pair; returns a function that signs tokens like Auth does."""
+    import datetime as dt
+
+    import jwt
+    from cryptography.hazmat.primitives import serialization as ser
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    public = tmp_path / "public.pem"
+    public.write_bytes(key.public_key().public_bytes(
+        ser.Encoding.PEM, ser.PublicFormat.SubjectPublicKeyInfo))
+    monkeypatch.setenv("JWT_PUBLIC_KEY_FILE", str(public))
+
+    def make(minutes=15, **claims):
+        now = dt.datetime.now(dt.timezone.utc)
+        return jwt.encode({"iss": "auth-service", "aud": "msoa-api", "sub": "u",
+                           "iat": now, "exp": now + dt.timedelta(minutes=minutes), **claims},
+                          key, algorithm="RS256")
+
+    return make

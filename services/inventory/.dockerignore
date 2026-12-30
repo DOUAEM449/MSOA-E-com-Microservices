@@ -27,3 +27,8 @@ db/*.db-wal
 # Secrets and version control
 .env
 .git/
+
+# Lab 9 secrets and documents
+secrets/
+docs/
+lab9/

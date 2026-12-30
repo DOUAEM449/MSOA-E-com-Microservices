@@ -16,6 +16,9 @@ $services = [ordered]@{
     "analytics-service"        = "http://127.0.0.1:8087"   # HTTP activity (Lab 5 Problem 3)
 }
 
+$headers = @{}
+if ($env:REGISTRY_TOKEN) { $headers["X-Registry-Token"] = $env:REGISTRY_TOKEN }
+
 $endpoint = "$($GatewayUrl.TrimEnd('/'))/registry/register"
 foreach ($service in $services.GetEnumerator()) {
     $envKey = $service.Key.ToUpperInvariant().Replace('-', '_') + '_URL'
@@ -25,5 +28,5 @@ foreach ($service in $services.GetEnumerator()) {
     }
 
     $body = @{ name = $service.Key; address = $address.TrimEnd('/') } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body $body
+    Invoke-RestMethod -Uri $endpoint -Method Post -Headers $headers -ContentType "application/json" -Body $body
 }

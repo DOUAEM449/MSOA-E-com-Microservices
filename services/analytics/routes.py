@@ -1,9 +1,12 @@
-﻿from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 import analytics_service
 from consumer import request_replay
+from security import require_admin
 
-router = APIRouter(prefix="/api/analytics", tags=["Analytics"])
+router = APIRouter(
+    prefix="/api/analytics", tags=["Analytics"], dependencies=[Depends(require_admin)]
+)
 
 
 @router.get("/summary")

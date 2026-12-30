@@ -3,6 +3,7 @@ Inventory: reserve and release carry the order id, so repeating them changes not
 
     STARTED -> reserve stock (Inventory) -> save order (Orders) -> COMPLETED
     a step fails, or the order is cancelled -> COMPENSATING -> release stock -> COMPENSATED
+    a cancelled order is then refunded by Payments, see refunds.py
 
 The state is in PostgreSQL. If Orders crashes or Inventory is down, recover()
 finishes the compensation later, from any replica.
@@ -15,6 +16,7 @@ import psycopg
 from psycopg.types.json import Jsonb
 
 import outbox
+import refunds
 from database import Database
 
 logger = logging.getLogger(__name__)
@@ -76,6 +78,7 @@ def compensated(database: Database, order_id: str) -> None:
                 connection, "OrderStatusChanged", order_id,
                 {"from": saga["cancelled_from"], "to": "CANCELLED"},
             )
+            refunds.request(connection, order_id)
 
 
 async def compensate(database: Database, inventory, order_id: str) -> bool:

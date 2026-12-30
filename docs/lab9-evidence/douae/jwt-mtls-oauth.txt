@@ -1,0 +1,45 @@
+OK   registry -> ['analytics-service', 'auth-service', 'catalog-service', 'dashboard-service', 'events-analytics-service', 'inventory-service', 'orders-service', 'payment
+OK   stock ready -> 
+--- Q7 on the Gateway
+OK   a) no JWT -> 401 {"message":"Authentication required."}
+OK   b) invalid JWT -> 401 {"message":"Invalid or expired token."}
+OK   c) customer 2 creates for customer 1 -> 403 {"message":"Insufficient permissions."}
+OK   d) customer 1 orders -> 201 {"id":"86a8a3bc-b717-4bdf-b561-99847f530f9f","userId":"7336e2e4-cab6-44ad-b258-31a6b6908da
+OK   stock reserved through gRPC mTLS -> 21
+OK   c) customer 2 reads it -> 403 {"message":"Insufficient permissions."}
+OK   c) customer 1 marks it PAID -> 403 {"message":"Insufficient permissions."}
+OK   c) customer reads analytics -> 403 {"detail":"Insufficient permissions."}
+OK   a) analytics without JWT -> 401 {"detail":"Authentication required."}
+--- same request sent directly to Orders, without the Gateway
+OK   a) no JWT -> 401 {"message":"Authentication required."}
+OK   c) customer 2 -> 403 {"message":"Insufficient permissions."}
+OK   d) customer 1 -> 200 {"id":"86a8a3bc-b717-4bdf-b561-99847f530f9f","userId":"7336e2e4-cab6-44ad-b258-31a6b6908da
+--- Payments and Shipping through their mTLS sidecar
+OK   payment -> 201 {"id":"payment-f1e8e0ec","orderId":"86a8a3bc-b717-4bdf-b561-99847f530f9f","amount":2398.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T1
+OK   order PAID -> 
+OK   shipment created -> 
+OK   ship -> 200
+OK   order SHIPPED -> 
+--- cancelled paid order is refunded
+OK   order 2 PAID -> 
+OK   cancel -> 200 {"id":"c586bc90-2e40-41a0-8dfb-2d51baa050bd","userId":"7336e2e4-cab6-44ad-b258-3
+OK   stock restored -> 
+OK   refunded -> {"id":"payment-7751ab95","orderId":"c586bc90-2e40-41a0-8dfb-2d51baa050bd","amount":11997.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-30
+OK   too much refused -> 409
+--- Q10 on https://orders:8444
+OK   a) certificate of Payments -> HTTP 200
+OK   b) no certificate -> HTTP 000 curl: (56) Send failure: Broken pipe
+OK   c) certificate of an unknown CA -> HTTP 000 curl: (56) Send failure: Broken pipe
+OK   server certificate of Inventory -> HTTP 000 curl: (56) OpenSSL SSL_read: OpenSSL/3.5.10: error:0A000126:SSL routines::unexpected eof while reading, errno 0
+--- Q12 OAuth 2.0 client credentials
+OK   token -> 200 ['access_token', 'token_type', 'expires_in', 'scope']
+OK   allowed: read the stock -> 200 [{"productId":1,"stock":12},{"productId":2,"stock":20},{"productId":3,"stock":8},{"product
+OK   refused: read an order -> 403 {"message":"Insufficient permissions."}
+OK   refused: read the analytics -> 403 {"detail":"Insufficient permissions."}
+OK   wrong secret -> 401 {"error":"invalid_client","message":"Invalid client credentials."}
+--- Gateway and Analytics
+OK   admin summary -> 200 {"totalEvents":34,"totalOrdersTracked":4,"eventsByType":{"OrderCreated":4,"PaymentRefunded
+OK   activity stored -> 87
+OK   client invents an activity -> 405 {"error":"Method not allowed"}
+OK   registering without token -> 403 {"error":"A valid X-Registry-Token is required"}
+OK   dashboard -> {'stock': [{'productId': 1, 'quantity': 12}, {'productId': 2, 'quantity': 20}, {'productId': 3, 'quantity': 8}, {'produc

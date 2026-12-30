@@ -32,6 +32,10 @@ du dépôt, lancez le frontend :
 npm run dev
 ```
 
+> **Depuis le Lab 9**, le plus simple est Docker Compose. Dans Git Bash, une seule fois :
+> `bash services/auth/make_secrets.sh`, puis `bash scripts/make_service_certs.sh`.
+> Ensuite : `cp .env.example .env`, `docker compose up -d` et `npm run dev`.
+
 Ouvrez l'adresse affichée par Vite (généralement `http://localhost:5173`). Les API
 répondent sur les ports `8081` à `8086`; la documentation Swagger de chaque service
 est disponible sous `/docs`, par exemple `http://127.0.0.1:8082/docs`.

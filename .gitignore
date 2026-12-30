@@ -32,6 +32,7 @@ __pycache__/
 
 # private keys and certificates (Lab 9), created by services/auth/make_secrets.sh
 services/*/secrets/
+/secrets/
 
 # docker compose local values (images); .env.example is the template
 .env

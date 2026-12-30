@@ -13,6 +13,7 @@ import outbox  # noqa: E402
 import saga  # noqa: E402
 from database import create_pool, initialize_database  # noqa: E402
 from main import create_app  # noqa: E402
+from keys import ADMIN  # noqa: E402
 
 ORDER = {
     "userId": "u1",
@@ -54,7 +55,7 @@ def setup(database_url):
         database_url=database_url, catalog_url="http://c", inventory_url="http://i",
         http_transport=httpx.MockTransport(inventory), inventory_transport="rest",
     )
-    with TestClient(app) as client, psycopg.connect(database_url, autocommit=True) as sql:
+    with TestClient(app, headers=ADMIN) as client, psycopg.connect(database_url, autocommit=True) as sql:
         yield client, inventory, sql
 
 

@@ -56,6 +56,16 @@ spec:
             limits:
               cpu: 500m              # half a core: one busy Pod cannot starve its neighbours
               memory: 256Mi          # ~5x the measured value: room for the gRPC and Kafka buffers
+          lifecycle:
+            preStop:
+              exec:                  # Lab 9: 5 s for the cluster to stop sending requests to this Pod;
+                command: ["sleep", "5"]   # without it, requests fail when the HPA removes Pods
+          startupProbe:              # Lab 9: up to 60 s to start, the other probes wait. Without it,
+            httpGet:                 # a Pod added during a peak is slow and gets restarted.
+              path: /health
+              port: 8084
+            periodSeconds: 2
+            failureThreshold: 30
           readinessProbe:            # a Pod only receives traffic once it answers
             httpGet:
               path: /health

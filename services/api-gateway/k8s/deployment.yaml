@@ -44,6 +44,9 @@ spec:
           # So every Pod fills its own registry when it starts. Kubernetes does not
           # mark the Pod ready before this hook has finished.
           lifecycle:
+            preStop:
+              exec:                  # Lab 9: 5 s for the cluster to stop sending requests to this Pod;
+                command: ["sleep", "5"]   # without it, requests fail when the HPA removes Pods
             postStart:
               exec:
                 command:
@@ -68,6 +71,12 @@ spec:
             limits:
               cpu: 500m
               memory: 256Mi
+          startupProbe:              # Lab 9: up to 60 s to start, the other probes wait. Without it,
+            httpGet:                 # a Pod added during a peak is slow and gets restarted.
+              path: /health
+              port: 8080
+            periodSeconds: 2
+            failureThreshold: 30
           readinessProbe:            # a Pod only receives traffic once it answers
             httpGet:
               path: /health

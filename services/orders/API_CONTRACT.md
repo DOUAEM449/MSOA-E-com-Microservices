@@ -2,7 +2,7 @@
 
 - URL de base : `http://localhost:8084`
 - Format : JSON UTF-8
-- Version : `1.0.0`
+- Version : `3.0.0`
 - Documentation : `/docs`
 
 ## En-tetes
@@ -10,13 +10,20 @@
 | En-tete | Valeur |
 |---|---|
 | `Content-Type` | `application/json` pour les requetes avec corps |
-| `Authorization` | `Bearer <token>` recommande pour les integrations futures |
+| `Authorization` | `Bearer <token>` : JWT d'Auth, obligatoire sauf pour `/` et `/health` (Lab 9) |
 
 Toutes les erreurs sont actuellement de structure :
 
 ```json
 {"message":"Description lisible de l'erreur"}
 ```
+
+## Acces (Lab 9)
+
+- CUSTOMER : seulement ses propres commandes (`userId` = `sub` du token). ADMIN : toutes.
+- `PATCH .../status` : ADMIN, ou un service avec son certificat sur `https://orders:8444` (Payments : `PAID` ; Shipping : `SHIPPED`, `DELIVERED`).
+- `401` : token absent, invalide ou expire. `403` : token valide, mais permission insuffisante.
+- Annuler une commande demande aussi son remboursement a Payments.
 
 ## Endpoints
 

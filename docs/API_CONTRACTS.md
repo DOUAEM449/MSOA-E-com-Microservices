@@ -10,9 +10,9 @@ relatifs a l'URL de base de chaque service.
 - Requetes avec un corps JSON : `Content-Type: application/json`.
 - Reponses JSON : `Content-Type: application/json`.
 - `Accept: application/json` est recommande.
-- Depuis le Lab 9, Auth, Inventory et Orders verifient le header
-  `Authorization: Bearer <token>` (voir ci-dessous). Catalog, Payments 2.0 et
-  Shipping 1.0 ne le verifient pas encore.
+- Depuis le Lab 9, Auth, Inventory, Orders et Payments verifient le header
+  `Authorization: Bearer <token>` (voir ci-dessous). Catalog et Shipping 1.0 ne le
+  verifient pas encore.
 - Les noms de proprietes des corps et reponses sont en `camelCase`.
 - Types d'identifiants : `integer` pour les produits; `string` pour utilisateurs,
   commandes, paiements et expeditions.
@@ -651,9 +651,17 @@ Format de chaque erreur : `{"message":"..."}`.
 - Documentation interactive : `http://localhost:8085/docs`
 - Contrat source : [services/payments/API_CONTRACT.md](../services/payments/API_CONTRACT.md)
 
-Les erreurs ont le format `{"message":"..."}`. Aucune operation ne requiert actuellement
-un token. Header `Content-Type: application/json` requis pour POST; `Accept:
-application/json` recommande pour les GET.
+Les erreurs ont le format `{"message":"..."}`. Header `Content-Type: application/json`
+requis pour POST; `Accept: application/json` recommande pour les GET.
+
+Acces depuis le Lab 9 : `Authorization: Bearer <token>` obligatoire sur `/api/payments`,
+sauf pour le remboursement.
+
+- `GET /api/payments` : `ADMIN`, ou partenaire avec le scope `payments:read`.
+- `GET /api/payments/order/{order_id}` : le client qui a paye, `ADMIN`, ou `payments:read`.
+- `POST /api/payments` : le proprietaire de la commande (`userId` = `sub` du token).
+- Remboursement : seulement Orders, avec son certificat, sur `https://payments-mtls:8445`.
+- `401` token absent, invalide ou expire; `403` permission insuffisante.
 
 ### Schema Payment
 
@@ -739,6 +747,7 @@ Succes : `200 OK`, objet **Payment** avec `"status":"REFUNDED"`.
 | HTTP | Condition | Structure de reponse |
 |---|---|---|
 | 404 | Aucun paiement | `{"message":"..."}` |
+| 403 | Port 8085, ou certificat d'un autre service qu'Orders | `{"message":"Only the Orders service may refund a payment"}` |
 | 409 | Commande non annulee ou paiement `PENDING` | `{"message":"..."}` |
 | 503 | Orders ou base indisponible | `{"message":"..."}` |
 
@@ -893,7 +902,8 @@ Erreurs :
 | Shipping | Orders | `GET /api/orders/{order_id}` | Existence et statut de la commande |
 | Shipping | Orders | `PATCH /api/orders/{order_id}/status` | Synchronisation `SHIPPED` et `DELIVERED` |
 
-Payments et Shipping appellent Orders en mTLS, sur le port 8444 (Lab 9).
+Payments et Shipping appellent Orders en mTLS, sur le port 8444 (Lab 9). Orders demande
+le remboursement a Payments en mTLS, sur le port 8445.
 
 ## Strategie d'evolution Catalog
 

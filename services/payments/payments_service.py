@@ -64,13 +64,24 @@ def list_payments(pool: ConnectionPool) -> list:
     return [_row_to_dict(row) for row in rows]
 
 
-def get_payment_by_order(pool: ConnectionPool, order_id: str) -> Optional[dict]:
-    """Return the payment for a given order, or None."""
+def get_payment_and_owner(
+    pool: ConnectionPool, order_id: str
+) -> Tuple[Optional[dict], Optional[str]]:
+    """
+    Return the payment of an order and the id of the customer who paid it.
+
+    The owner is None for a payment made before Lab 9: it was not recorded.
+    """
     with pool.connection() as conn:
         row = conn.execute(
             "SELECT * FROM payments WHERE order_id = %s", (order_id,)
         ).fetchone()
-    return _row_to_dict(row) if row else None
+    return (_row_to_dict(row), row["user_id"]) if row else (None, None)
+
+
+def get_payment_by_order(pool: ConnectionPool, order_id: str) -> Optional[dict]:
+    """Return the payment for a given order, or None."""
+    return get_payment_and_owner(pool, order_id)[0]
 
 
 # -- Writes: one function = one local transaction ----------------------------
@@ -79,7 +90,7 @@ def get_payment_by_order(pool: ConnectionPool, order_id: str) -> Optional[dict]:
 
 
 def _insert_pending(
-    pool: ConnectionPool, order_id: str, total: float, method: str
+    pool: ConnectionPool, order_id: str, total: float, method: str, user_id: str
 ) -> Optional[dict]:
     """Insert a PENDING payment, or return None if the order already has one."""
     now = datetime.now(timezone.utc).replace(microsecond=0)
@@ -87,8 +98,9 @@ def _insert_pending(
         with pool.connection() as conn:
             row = conn.execute(
                 """
-                INSERT INTO payments (id, order_id, amount, method, status, created_at)
-                VALUES (%s, %s, %s, %s, 'PENDING', %s)
+                INSERT INTO payments
+                    (id, order_id, amount, method, status, created_at, user_id)
+                VALUES (%s, %s, %s, %s, 'PENDING', %s, %s)
                 RETURNING *
                 """,
                 (
@@ -97,6 +109,7 @@ def _insert_pending(
                     Decimal(str(total)),
                     method,
                     now,
+                    user_id,
                 ),
             ).fetchone()
     except UniqueViolation:
@@ -259,11 +272,12 @@ async def create_payment(
     orders_url: str,
     order_id: str,
     method: str,
+    user_id: str,
     shipment_publisher: Optional[ShipmentRequestPublisher] = None,
 ) -> Tuple[Optional[dict], Optional[Error]]:
     """
     Pay an order.
-    1. Read the order from Orders (it must be PENDING_PAYMENT).
+    1. Read the order from Orders (it must belong to user_id and be PENDING_PAYMENT).
     2. Record the payment as PENDING.
     3. Ask Orders to mark the order PAID, then settle the payment (_settle).
     Returns (payment, None) on success or (None, (http_status, body)) on failure.
@@ -271,6 +285,10 @@ async def create_payment(
     order, error = await _fetch_order(http_client, orders_url, order_id)
     if error:
         return None, error
+
+    # Checked first: the status of an order is not told to another customer.
+    if order.get("userId") != user_id:
+        return None, (403, {"message": "This order belongs to another customer"})
 
     if order.get("status") != "PENDING_PAYMENT":
         return None, (
@@ -285,7 +303,7 @@ async def create_payment(
 
     # psycopg calls are blocking: worker threads keep the event loop free.
     payment = await asyncio.to_thread(
-        _insert_pending, pool, order_id, order["total"], method
+        _insert_pending, pool, order_id, order["total"], method, user_id
     )
     if payment is None:
         return None, (
@@ -392,8 +410,8 @@ async def refund_payment(
             },
         )
 
-    # The endpoint is reachable through the gateway: without this check, anyone
-    # could refund an order that is still being delivered.
+    # Only Orders can call this (Lab 9), but a bug there must not refund an order
+    # that is still being delivered.
     order, error = await _fetch_order(http_client, orders_url, order_id)
     if error:
         return None, error

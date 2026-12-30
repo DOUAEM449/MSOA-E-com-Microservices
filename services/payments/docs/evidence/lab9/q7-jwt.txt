@@ -1,0 +1,93 @@
+# Q7 - Payments 3.0 with the real Auth 3.0, in Docker Compose, 28/12/2026
+# Every call goes through the API Gateway (8080), except where port 8085 is shown.
+# Order 87aa43ab-595c-43af-92ea-6d4566017e10, created for user-1.
+# Tokens returned by POST /api/auth/login: $CUSTOMER1 (demo account, user-1), $CUSTOMER2, $ADMIN.
+
+=== Token of user-1, signed by Auth ===
+claims: {"iss":"auth-service","aud":"msoa-api","sub":"user-1","iat":1798451354,"exp":1798453154,"jti":"473d7d35-8df4-4d9d-a844-c16993e1a6fe","role":"CUSTOMER"}
+
+=== a. No JWT ===
+# list of payments
+$ curl http://localhost:8080/api/payments
+{"message":"Authentication required"}
+-> HTTP 401
+
+# pay the order
+$ curl -X POST http://localhost:8080/api/payments -d '{"orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","method":"CARD"}'
+{"message":"Authentication required"}
+-> HTTP 401
+
+# straight to Payments, without the gateway
+$ curl http://localhost:8085/api/payments
+{"message":"Authentication required"}
+-> HTTP 401
+
+# public endpoint
+$ curl http://localhost:8085/health
+{"status":"UP"}
+-> HTTP 200
+
+=== b. Invalid or expired JWT ===
+# signed by Auth with a lifetime of -1 minute (AUTH_JWT_TTL_MINUTES)
+$ curl -H 'Authorization: Bearer $EXPIRED_ADMIN' http://localhost:8080/api/payments
+{"message":"Token has expired"}
+-> HTTP 401
+
+# token of user-1 whose role was changed to ADMIN
+$ curl -H 'Authorization: Bearer $FORGED' http://localhost:8080/api/payments
+{"message":"Invalid token"}
+-> HTTP 401
+
+# opaque token of Auth before Lab 9
+$ curl -H 'Authorization: Bearer token-3f1c...' http://localhost:8080/api/payments
+{"message":"Invalid token"}
+-> HTTP 401
+
+=== c. Valid JWT, insufficient permissions ===
+# a customer lists all the payments
+$ curl -H 'Authorization: Bearer $CUSTOMER1' http://localhost:8080/api/payments
+{"message":"Administrators or the scope payments:read only"}
+-> HTTP 403
+
+# another customer pays the order of user-1
+$ curl -X POST -H 'Authorization: Bearer $CUSTOMER2' http://localhost:8080/api/payments -d '{"orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","method":"CARD"}'
+{"message":"This order belongs to another customer"}
+-> HTTP 403
+
+# even an administrator cannot refund on this port
+$ curl -X POST -H 'Authorization: Bearer $ADMIN' http://localhost:8080/api/payments/order/87aa43ab-595c-43af-92ea-6d4566017e10/refund
+{"message":"Only the Orders service may refund a payment"}
+-> HTTP 403
+
+=== d. Valid JWT, required permissions ===
+# user-1 pays their order
+$ curl -X POST -H 'Authorization: Bearer $CUSTOMER1' http://localhost:8080/api/payments -d '{"orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","method":"CARD"}'
+{"id":"payment-8752cd5b","orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-28T09:49:26Z"}
+-> HTTP 201
+
+# the order, seen by Orders
+status: PAID
+
+# user-1 reads their payment
+$ curl -H 'Authorization: Bearer $CUSTOMER1' http://localhost:8080/api/payments/order/87aa43ab-595c-43af-92ea-6d4566017e10
+{"id":"payment-8752cd5b","orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-28T09:49:26Z"}
+-> HTTP 200
+
+# another customer cannot read it (case c)
+$ curl -H 'Authorization: Bearer $CUSTOMER2' http://localhost:8080/api/payments/order/87aa43ab-595c-43af-92ea-6d4566017e10
+{"message":"This payment belongs to another customer"}
+-> HTTP 403
+
+# the administrator lists all the payments
+$ curl -H 'Authorization: Bearer $ADMIN' http://localhost:8080/api/payments
+[{"id":"payment-8752cd5b","orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-28T09:49:26Z"},{"id":"payment-dc6aa58a","orderId":"aff100ab-fcd7-46c0-80bd-b290fa41dfce","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:48:21Z"},{"id":"payment-2111e300","orderId":"35c19d45-fdb9-418a-b8bc-df99b43025d3","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:17:34Z"},{"id":"payment-33c20b6c","orderId":"3baa16af-64f8-4313-a1c1-94cd54240f04","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-28T09:16:44Z"}]
+-> HTTP 200
+
+=== Auth stopped: Payments still verifies the tokens ===
+$ docker compose stop auth
+auth: exited
+# administrator
+$ curl -H 'Authorization: Bearer $ADMIN' http://localhost:8085/api/payments
+[{"id":"payment-8752cd5b","orderId":"87aa43ab-595c-43af-92ea-6d4566017e10","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-28T09:49:26Z"},{"id":"payment-dc6aa58a","orderId":"aff100ab-fcd7-46c0-80bd-b290fa41dfce","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:48:21Z"},{"id":"payment-2111e300","orderId":"35c19d45-fdb9-418a-b8bc-df99b43025d3","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:17:34Z"},{"id":"payment-33c20b6c","orderId":"3baa16af-64f8-4313-a1c1-94cd54240f04","amount":199.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-28T09:16:44Z"}]
+-> HTTP 200
+

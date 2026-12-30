@@ -4,6 +4,10 @@
     "description": "Contract tests for the Payments service (see API_CONTRACT.md). Run in order: health → list → create → get → duplicate → errors.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
   "item": [
     {
       "name": "Health check - 200",
@@ -44,6 +48,31 @@
         }
       ],
       "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/api/payments",
+          "host": ["{{baseUrl}}"],
+          "path": ["api", "payments"]
+        }
+      }
+    },
+    {
+      "name": "List payments - 401 no token",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"Status 401\", () => pm.response.to.have.status(401));",
+              "pm.test(\"Error schema {message}\", () => pm.expect(Object.keys(pm.response.json())).to.eql([\"message\"]));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "auth": { "type": "noauth" },
         "method": "GET",
         "header": [],
         "url": {
@@ -290,38 +319,14 @@
       }
     },
     {
-      "name": "Refund payment - 404 no payment",
+      "name": "Refund payment - 403 without the certificate of Orders",
       "event": [
         {
           "listen": "test",
           "script": {
             "type": "text/javascript",
             "exec": [
-              "pm.test(\"Status 404\", () => pm.response.to.have.status(404));",
-              "pm.test(\"Error schema {message}\", () => pm.expect(Object.keys(pm.response.json())).to.eql([\"message\"]));"
-            ]
-          }
-        }
-      ],
-      "request": {
-        "method": "POST",
-        "header": [],
-        "url": {
-          "raw": "{{baseUrl}}/api/payments/order/order-does-not-exist/refund",
-          "host": ["{{baseUrl}}"],
-          "path": ["api", "payments", "order", "order-does-not-exist", "refund"]
-        }
-      }
-    },
-    {
-      "name": "Refund payment - 409 order not cancelled",
-      "event": [
-        {
-          "listen": "test",
-          "script": {
-            "type": "text/javascript",
-            "exec": [
-              "pm.test(\"Status 409\", () => pm.response.to.have.status(409));",
+              "pm.test(\"Status 403\", () => pm.response.to.have.status(403));",
               "pm.test(\"Error schema {message}\", () => pm.expect(Object.keys(pm.response.json())).to.eql([\"message\"]));"
             ]
           }
@@ -339,6 +344,7 @@
     }
   ],
   "variable": [
+    { "key": "token", "value": "", "description": "JWT returned by POST /api/auth/login, for an ADMIN who also owns orderId (Auth README: how to promote a user)" },
     {
       "key": "baseUrl",
       "value": "http://localhost:8085"

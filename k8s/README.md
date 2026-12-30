@@ -14,7 +14,8 @@ Les services s'appellent entre eux par le **nom de leur Service Kubernetes**. Ce
 | catalog | `catalog` | 8082 | `salmaelouarrate/catalog-service:...` |
 | inventory | `inventory` | 8083 + 50051 (gRPC) | `amalguerdani/inventory-service:...` |
 | orders | `orders` | 8084 | `douaemoussaoui1/orders-service:3.0` |
-| payments | `payments` | 8085 | `tahakachmar/payments-service:1.0` |
+| payments | `payments` | 8085 | `tahakachmar/payments-service:3.0` |
+| payments, remboursements (mTLS) | `payments-mtls` | 8445 | même image |
 | shipping | `shipping` | 8086 | `imaneibnchakroune9/shipping-service:1.0` |
 | analytics | `analytics` | 8087 | `douaemoussaoui1/analytics-service:3.0` |
 | gateway | `api-gateway` | 8080 | `douaemoussaoui1/api-gateway:3.0` |
@@ -24,7 +25,7 @@ Les services s'appellent entre eux par le **nom de leur Service Kubernetes**. Ce
 Variables d'environnement utiles :
 - `KAFKA_BOOTSTRAP_SERVERS=kafka:9092` (orders, payments, shipping, analytics). Attention, ce n'est **pas** `kafka:19092` comme dans Compose.
 - `RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672/%2F` (payments, shipping).
-- `ORDERS_URL=http://orders:8084` (payments, shipping).
+- `ORDERS_URL=https://orders:8444` (payments, avec son certificat) ; shipping passe par son sidecar (voir Lab 9).
 - Pour un client gRPC (orders → inventory) : `GRPC_DNS_RESOLVER=native`. Sans lui, la résolution DNS prend 3 s dans le cluster et les appels expirent.
 
 Ports NodePort des NGINX, pour ne pas se marcher dessus : gateway `30080`, auth `30081`, orders `30084`, analytics `30087`. Prenez `300` + les deux derniers chiffres de votre port (catalog `30082`, payments `30085`…).
@@ -34,8 +35,9 @@ Ports NodePort des NGINX, pour ne pas se marcher dessus : gateway `30080`, auth 
 ```bash
 bash services/auth/make_secrets.sh && bash scripts/make_service_certs.sh   # une seule fois
 bash scripts/k8s_secrets.sh                                                # clés, certificats, mots de passe
-kubectl apply -f services/orders/k8s/postgres.yaml -f services/orders/k8s/hpa.yaml   # idem analytics ; gateway : hpa.yaml
-kubectl patch deployment payments-service --patch-file k8s/mtls/payments-patch.yaml  # sidecar mTLS, idem shipping
+kubectl apply -f services/orders/k8s/postgres.yaml -f services/orders/k8s/hpa.yaml   # idem analytics, payments ; gateway : hpa.yaml
+kubectl apply -f services/payments/k8s/mtls.yaml                                     # remboursements demandés par Orders
+kubectl patch deployment shipping-service --patch-file k8s/mtls/shipping-patch.yaml  # sidecar mTLS
 ```
 
 Le HPA a besoin de **metrics-server** (`kubectl top nodes` doit répondre) : `kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml`, puis, sur Docker Desktop, ajouter l'argument `--kubelet-insecure-tls` à son Deployment.

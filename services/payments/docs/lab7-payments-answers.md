@@ -3,6 +3,8 @@
 Fichiers : [`services/payments/k8s/`](../k8s/) · preuves : [`evidence/lab7/`](evidence/lab7/)
 Image : `tahakachmar/payments-service:1.0` (publiée au Lab 6) · cluster : **k3s v1.34.1** dans un conteneur Docker (1 nœud), tests du 16/12/2026.
 
+> Ces réponses décrivent les fichiers **du Lab 7** ([version de l'époque](https://github.com/DOUAEM449/MSOA-E-com-Microservices/tree/30453a9/services/payments/k8s)). Depuis, `deployment.yaml` a changé et `pvc.yaml` est remplacé par `postgres.yaml` : voir le [Lab 9](lab9-payments-answers.md).
+
 Payments a besoin d'Orders, de RabbitMQ et de Kafka. On utilise les fichiers de Douae : [`services/orders/k8s/`](../../orders/k8s/) et [`k8s/infra/`](../../../k8s/infra/).
 
 ## Part II — Déploiement avec Kubernetes
@@ -37,7 +39,7 @@ Payments a besoin d'Orders, de RabbitMQ et de Kafka. On utilise les fichiers de 
 
 **h.** Fichier assemblé : [`deployment.yaml`](../k8s/deployment.yaml), avec en plus `readinessProbe` et `livenessProbe` sur `/health`.
 
-> **Trois réplicas, une seule base.** C'est la contrainte `UNIQUE(order_id)` qui interdit deux paiements pour la même commande. Elle ne protège que les écritures faites dans **la même base**. Avec une base par Pod, un paiement serait aussi introuvable (404) sur les deux autres Pods. Les 3 Pods montent donc le même volume sur `/app/db` ([`pvc.yaml`](../k8s/pvc.yaml)).
+> **Trois réplicas, une seule base.** C'est la contrainte `UNIQUE(order_id)` qui interdit deux paiements pour la même commande. Elle ne protège que les écritures faites dans **la même base**. Avec une base par Pod, un paiement serait aussi introuvable (404) sur les deux autres Pods. Les 3 Pods montent donc le même volume sur `/app/db` ([`pvc.yaml`](https://github.com/DOUAEM449/MSOA-E-com-Microservices/blob/30453a9/services/payments/k8s/pvc.yaml)).
 >
 > Vérifié : 6 paiements de la même commande envoyés en parallèle aux 3 Pods donnent toujours **un seul 201 et cinq 409** (5 essais sur 5).
 >

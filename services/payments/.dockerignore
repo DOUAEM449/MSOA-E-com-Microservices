@@ -18,3 +18,7 @@ db/*.db-journal
 # Secrets and VCS
 .env
 .git/
+# Lab 9: private keys and development tools never go into the image
+certs/
+tools/
+k8s/

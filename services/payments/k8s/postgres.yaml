@@ -1,0 +1,77 @@
+# Lab 8/9: PostgreSQL database of Payments in Kubernetes (Taha)
+# All the replicas use it, so UNIQUE(order_id) holds however many Pods the
+# autoscaler starts. It replaces the SQLite volume of Lab 7.
+# The password is in a Secret that is not committed:
+#   kubectl create secret generic payments-db --from-literal=password=<password>
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: payments-pgdata
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments-db
+  labels:
+    app: payments-db
+spec:
+  replicas: 1                        # single leader, never autoscaled
+  strategy:
+    type: Recreate                   # never two servers on the same data files
+  selector:
+    matchLabels:
+      app: payments-db
+  template:
+    metadata:
+      labels:
+        app: payments-db
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: payments
+            - name: POSTGRES_USER
+              value: payments
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: payments-db
+                  key: password
+            - name: PGDATA           # a subfolder: the root of a volume may not be empty
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits:   { cpu: "1", memory: 512Mi }
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "payments", "-d", "payments"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: payments-pgdata
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments-db
+  labels:
+    app: payments-db
+spec:
+  selector:
+    app: payments-db
+  ports:
+    - port: 5432
+      targetPort: 5432

@@ -1,0 +1,134 @@
+# Q3 - Autoscaling of Payments 3.0, k3s v1.34.1 (metrics-server), 24/12/2026
+# Load: GET /api/payments with a JWT, one new connection per request so that new Pods get their share.
+
+=== A. Regular hours, 3 replicas (target of the lab: 40m per Pod) ===
+$ kubectl run regular --image=fortio/fortio -- load -qps 2 -c 2 -t 600s -keepalive=false -H 'Authorization: Bearer $ADMIN' http://payments:8085/api/payments
+$ kubectl top pods -l app=payments      # before the HPA
+NAME                               CPU(cores)   MEMORY(bytes)   
+payments-service-cd7d5ffd8-f69kn   33m          53Mi            
+payments-service-cd7d5ffd8-phkn6   34m          57Mi            
+payments-service-cd7d5ffd8-wpg45   34m          54Mi            
+$ kubectl apply -f k8s/hpa.yaml
+horizontalpodautoscaler.autoscaling/payments-service created
+TIME      CPU/TARGET DESIRED  READY  CPU PER POD
+12:50:18  16%/70%    3        3      34m 37m 36m 
+12:50:35  17%/70%    3        3      28m 37m 25m 
+12:50:53  15%/70%    3        3      28m 37m 25m 
+12:51:09  15%/70%    3        3      30m 34m 32m 
+12:51:26  16%/70%    3        3      40m 36m 43m 
+12:51:43  13%/70%    3        3      26m 23m 29m 
+12:52:00  19%/70%    3        3      49m 34m 33m 
+12:52:17  17%/70%    3        3      37m 39m 29m 
+12:52:33  19%/70%    3        3      40m 40m 31m 
+12:52:50  18%/70%    3        3      36m 46m 34m 
+12:53:06  19%/70%    3        3      36m 33m 38m 
+12:53:23  17%/70%    3        3      31m 42m 32m 
+12:53:40  17%/70%    3        3      42m 42m 35m 
+12:53:57  19%/70%    3        3      33m 37m 37m 
+12:54:14  17%/70%    3        3      44m 28m 33m 
+12:54:31  18%/70%    3        3      35m 36m 38m 
+12:54:47  16%/70%    3        3      41m 33m 28m 
+12:55:04  17%/70%    3        3      36m 42m 28m 
+12:55:21  17%/70%    1        1      39m 37m 28m 
+12:55:37  18%/70%    1        1      53m 
+12:55:54  26%/70%    1        1      62m 
+12:56:11  31%/70%    1        1      76m 
+12:56:28  38%/70%    1        1      52m 
+12:56:44  26%/70%    1        1      55m 
+$ kubectl get hpa,deploy payments-service
+NAME               REFERENCE                     TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+payments-service   Deployment/payments-service   cpu: 26%/70%   1         6         1          7m3s
+NAME               READY   UP-TO-DATE   AVAILABLE   AGE
+payments-service   1/1     1            1           25m
+
+=== B. The flash sale starts while 1 replica is running ===
+$ kubectl run sale1 --image=fortio/fortio -- load -qps 28 -c 16 -t 240s -keepalive=false -H 'Authorization: Bearer $ADMIN' http://payments:8085/api/payments
+TIME      CPU/TARGET DESIRED  READY  CPU PER POD
+12:57:04  26%/70%    1        1      56m 
+12:57:21  28%/70%    1        1      239m 
+12:57:38  119%/70%   2        1      418m 
+12:57:55  209%/70%   3        2      490m 474m 
+12:58:12  245%/70%   4        3      484m 489m 453m 
+12:58:32  175%/70%   5        3      316m 395m 329m 282m 
+12:58:49  152%/70%   5        4      223m 453m 381m 185m 226m 
+12:59:06  105%/70%   5        5      139m 485m 162m 185m 152m 
+12:59:24  79%/70%    5        5      140m 131m 136m 100m 151m 
+12:59:41  65%/70%    5        5      104m 123m 121m 144m 151m 
+12:59:58  64%/70%    5        5      121m 127m 121m 114m 132m 
+13:00:15  61%/70%    5        5      125m 111m 122m 151m 118m 
+# answers of Payments during B
+Code 200 : 6720 (100.0 %)
+All done 6720 calls (plus 16 warmup) 275.334 ms avg, 28.0 qps
+
+=== C. Flash sale, 3 replicas (target of the lab: 180m per Pod) ===
+$ kubectl run sale2 --image=fortio/fortio -- load -qps 28 -c 16 -t 330s -keepalive=false -H 'Authorization: Bearer $ADMIN' http://payments:8085/api/payments
+$ kubectl top pods -l app=payments      # before the HPA
+NAME                               CPU(cores)   MEMORY(bytes)   
+payments-service-cd7d5ffd8-68hmn   152m         55Mi            
+payments-service-cd7d5ffd8-nctnh   175m         55Mi            
+payments-service-cd7d5ffd8-phkn6   189m         60Mi            
+$ kubectl apply -f k8s/hpa.yaml
+horizontalpodautoscaler.autoscaling/payments-service created
+TIME      CPU/TARGET DESIRED  READY  CPU PER POD
+13:02:56  81%/70%    4        3      166m 154m 168m 
+13:03:13  87%/70%    4        4      190m 205m 128m 
+13:03:30  98%/70%    4        4      190m 440m 193m 209m 
+13:03:47  75%/70%    4        4      119m 161m 137m 111m 
+13:04:03  66%/70%    4        4      146m 146m 137m 106m 
+13:04:21  66%/70%    4        4      185m 168m 174m 135m 
+13:04:38  72%/70%    5        4      159m 174m 124m 125m 
+13:04:56  76%/70%    5        5      155m 181m 467m 113m 165m 
+13:05:13  60%/70%    5        5      130m 120m 282m 107m 126m 
+13:05:30  59%/70%    5        5      136m 111m 120m 112m 120m 
+13:05:47  58%/70%    5        5      101m 142m 147m 102m 99m 
+$ kubectl get hpa,deploy payments-service
+NAME               REFERENCE                     TARGETS        MINPODS   MAXPODS   REPLICAS   AGE
+payments-service   Deployment/payments-service   cpu: 59%/70%   1         6         5          3m28s
+NAME               READY   UP-TO-DATE   AVAILABLE   AGE
+payments-service   5/5     5            5           34m
+$ kubectl top pods -l app=payments
+NAME                               CPU(cores)   MEMORY(bytes)   
+payments-service-cd7d5ffd8-68hmn   131m         55Mi            
+payments-service-cd7d5ffd8-7xst7   142m         54Mi            
+payments-service-cd7d5ffd8-jmdz2   145m         54Mi            
+payments-service-cd7d5ffd8-nctnh   96m          55Mi            
+payments-service-cd7d5ffd8-phkn6   94m          59Mi            
+# answers of Payments during C
+Code 200 : 9232 (100.0 %)
+All done 9232 calls (plus 16 warmup) 150.845 ms avg, 28.0 qps
+
+=== D. The sale is over ===
+TIME      CPU/TARGET DESIRED  READY  CPU PER POD
+13:07:07  53%/70%    5        5      131m 127m 143m 63m 68m 
+13:07:25  18%/70%    5        5      25m 36m 48m 63m 10m 
+13:07:42  10%/70%    5        5      26m 24m 31m 11m 12m 
+13:08:00  10%/70%    5        5      24m 25m 31m 11m 12m 
+13:08:17  9%/70%     5        5      28m 24m 34m 14m 13m 
+13:08:34  11%/70%    5        5      26m 30m 32m 10m 12m 
+13:08:51  11%/70%    5        5      26m 22m 25m 14m 8m 
+13:09:08  8%/70%     5        5      21m 26m 17m 10m 12m 
+13:09:25  8%/70%     5        5      24m 20m 24m 9m 7m 
+13:09:44  9%/70%     5        5      28m 26m 19m 11m 10m 
+13:10:01  9%/70%     5        5      29m 23m 22m 9m 12m 
+13:10:18  10%/70%    5        5      30m 29m 30m 8m 12m 
+13:10:36  10%/70%    5        5      25m 25m 22m 11m 14m 
+13:10:53  9%/70%     5        5      24m 25m 24m 11m 11m 
+13:11:10  10%/70%    5        5      26m 25m 30m 12m 9m 
+13:11:27  11%/70%    5        5      35m 30m 28m 10m 9m 
+13:11:45  10%/70%    5        5      29m 26m 27m 12m 13m 
+13:12:02  10%/70%    4        4      26m 32m 30m 9m 11m 
+13:12:19  9%/70%     2        2      27m 29m 11m 11m 
+13:12:36  9%/70%     1        1      14m 
+13:12:53  5%/70%     1        1      10m 
+13:13:10  6%/70%     1        1      12m 
+13:13:27  8%/70%     1        1      16m 
+
+$ kubectl describe hpa payments-service   # events
+Events:
+  Type    Reason             Age    From                       Message
+  ----    ------             ----   ----                       -------
+  Normal  SuccessfulRescale  10m    horizontal-pod-autoscaler  New size: 4; reason: cpu resource utilization (percentage of request) above target
+  Normal  SuccessfulRescale  9m23s  horizontal-pod-autoscaler  New size: 5; reason: cpu resource utilization (percentage of request) above target
+  Normal  SuccessfulRescale  111s   horizontal-pod-autoscaler  New size: 4; reason: All metrics below target
+  Normal  SuccessfulRescale  96s    horizontal-pod-autoscaler  New size: 2; reason: All metrics below target
+  Normal  SuccessfulRescale  81s    horizontal-pod-autoscaler  New size: 1; reason: All metrics below target

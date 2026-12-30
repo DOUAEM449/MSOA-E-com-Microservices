@@ -43,6 +43,18 @@ def create_schema(conn) -> None:
     """Create the tables if needed. The lock is released at the end of the transaction."""
     conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK,))
     conn.execute(SCHEMA_SQL)
+    # Lab 9: who paid, for the databases created in Lab 8. ALTER TABLE locks the
+    # table even with IF NOT EXISTS, and the autoscaler starts Pods at peak hours:
+    # it runs only when the column is really missing.
+    has_user_id = conn.execute(
+        """
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = current_schema()
+          AND table_name = 'payments' AND column_name = 'user_id'
+        """
+    ).fetchone()
+    if has_user_id is None:
+        conn.execute("ALTER TABLE payments ADD COLUMN user_id TEXT")
 
 
 def open_pool(url: str) -> ConnectionPool:

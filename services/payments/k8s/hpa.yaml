@@ -1,0 +1,26 @@
+# Lab 9 - Q2: horizontal autoscaling of Payments (Taha)
+# Every 15 s: desired = ceil(current replicas * average CPU / 70 %), kept between
+# 1 and 6. The percentage is relative to the CPU request of the Pods (200m).
+# Needs metrics-server: kubectl top pods must answer.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: payments-service
+  labels:
+    app: payments
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: payments-service
+  minReplicas: 1
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+  # No "behavior": the defaults fit a flash sale. Scaling up is immediate, scaling
+  # down waits 5 minutes, so a short pause at 8:30 PM does not remove Pods.

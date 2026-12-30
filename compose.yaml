@@ -266,8 +266,7 @@ services:
       ORDERS_DATABASE_URL: postgresql://orders:${ORDERS_DB_PASSWORD:-orders}@orders-db:5432/orders
       JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
       TLS_DIR: /etc/tls                 # mTLS: server on 8444, and client of Inventory and Payments
-      # Payments 3.0 accepts refunds only over mTLS: https://payments-mtls:8445
-      PAYMENTS_REFUND_URL: ${PAYMENTS_REFUND_URL:-http://payments:8085}
+      PAYMENTS_REFUND_URL: https://payments-mtls:8445   # refunds are accepted only over mTLS
     volumes:
       - jwt-public:/etc/jwt:ro
       - ./secrets/orders:/etc/tls:ro
@@ -304,14 +303,21 @@ services:
 
   payments:
     <<: *service-defaults
-    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}   # 2.0 or later: 1.0 only knows SQLite
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}   # 3.0 or later: verifies the JWTs of Auth
     ports:
       - "8085:8085"
-    environment:
+    environment: &payments-env
       <<: *common-env
-      ORDERS_URL: http://127.0.0.1:9084      # its sidecar, below
+      ORDERS_URL: https://orders:8444       # mTLS: Orders accepts only a known certificate
+      TLS_DIR: /etc/tls
       DATABASE_URL: postgresql://payments:${PAYMENTS_DB_PASSWORD:-payments}@payments-db:5432/payments
-    depends_on:
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+    volumes: &payments-volumes
+      - jwt-public:/etc/jwt:ro
+      - ./secrets/payments:/etc/tls:ro
+    depends_on: &payments-depends-on
+      jwt-public-key:
+        condition: service_completed_successfully
       payments-db:
         condition: service_healthy
       orders:
@@ -321,22 +327,15 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
-  # Lab 9 (mTLS): sidecars. Orders accepts Payments and Shipping only with their certificate,
-  # on port 8444. Each sidecar shares the network of its service (same 127.0.0.1).
-  payments-orders-proxy: &orders-proxy
-    image: nginx:alpine
-    restart: unless-stopped
-    network_mode: "service:payments"
-    environment:
-      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
-      ORDERS_HOST: orders
-    volumes:
-      - ./deploy/orders-mtls-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
-      - ./secrets/payments:/etc/tls:ro
-    depends_on:
-      payments:
-        condition: service_started
-        restart: true
+  # Lab 9 (mTLS): Payments on 8445, for the refunds asked by Orders. Same image, port not
+  # published: only the certificate of Orders is accepted.
+  payments-mtls:
+    <<: *service-defaults
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}
+    command: ["python", "mtls_server.py"]
+    environment: *payments-env
+    volumes: *payments-volumes
+    depends_on: *payments-depends-on
 
   shipping:
     <<: *service-defaults
@@ -356,9 +355,15 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 9 (mTLS): sidecar. Orders accepts Shipping only with its certificate, on port 8444.
+  # It shares the network of Shipping (same 127.0.0.1).
   shipping-orders-proxy:
-    <<: *orders-proxy
+    image: nginx:alpine
+    restart: unless-stopped
     network_mode: "service:shipping"
+    environment:
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+      ORDERS_HOST: orders
     volumes:
       - ./deploy/orders-mtls-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
       - ./secrets/shipping:/etc/tls:ro

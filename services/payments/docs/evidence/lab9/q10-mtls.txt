@@ -1,0 +1,163 @@
+# Q10 - Orders -> Payments over mTLS, in Kubernetes (k3s v1.34.1), 24/12/2026
+# The commands run in a Pod of the cluster that holds the certificates of tools/generate_certs.py
+# (CA of the test cluster). The same scenarios with the CA of the team, in Compose, are at the end.
+
+# Preparation: user-1 pays order 0f2e0772-b161-4815-a0f9-7b9fc03b5f78, then cancels it in Orders.
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:41:49Z"}
+order status: CANCELLED
+
+=== b. No client certificate ===
+# Shipping without a certificate
+$ curl -X POST --cacert ca.crt https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+
+curl: (56) Recv failure: Connection reset by peer
+-> HTTP 000
+
+=== c. Untrusted client certificate ===
+# certificate that says "orders", signed by another CA
+$ curl -X POST --cacert ca.crt --cert untrusted-orders.crt --key untrusted-orders.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+curl: (56) Recv failure: Connection reset by peer
+
+-> HTTP 000
+
+=== Trusted certificate, but not the one of Orders ===
+# compromised Shipping, with its own valid certificate
+$ curl -X POST --cacert ca.crt --cert shipping.crt --key shipping.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+{"message":"Only the Orders service may refund a payment"}
+-> HTTP 403
+
+# The payment has not moved:
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-24T11:41:49Z"}
+
+=== a. Valid and trusted client certificate ===
+# Orders
+$ curl -X POST --cacert ca.crt --cert orders.crt --key orders.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-24T11:41:49Z"}
+-> HTTP 200
+
+# Orders asks again: same answer, refunded once
+$ curl -X POST --cacert ca.crt --cert orders.crt --key orders.key https://payments-mtls:8445/api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund
+{"id":"payment-05b44077","orderId":"0f2e0772-b161-4815-a0f9-7b9fc03b5f78","amount":4299.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-24T11:41:49Z"}
+-> HTTP 200
+
+=== The client verifies the server too ===
+# without the internal CA
+$ curl --cert orders.crt --key orders.key https://payments-mtls:8445/health
+curl: (60) SSL certificate problem: self-signed certificate in certificate chain
+More details here: https://curl.se/docs/sslcerts.html
+
+curl failed to verify the legitimacy of the server and therefore could not
+establish a secure connection to it. To learn more about this situation and
+how to fix it, please visit the webpage mentioned above.
+
+-> HTTP 000
+
+=== Encryption ===
+$ curl -v --cacert ca.crt --cert orders.crt --key orders.key https://payments-mtls:8445/health
+* TLSv1.3 (IN), TLS handshake, Request CERT (13):
+* TLSv1.3 (OUT), TLS handshake, Certificate (11):
+* TLSv1.3 (OUT), TLS handshake, CERT verify (15):
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / x25519 / id-ecPublicKey
+*  subject: CN=payments
+*  subjectAltName: host "payments-mtls" matched cert's "payments-mtls"
+*  issuer: CN=MSOA internal CA
+*  SSL certificate verify ok.
+> GET /health HTTP/1.1
+{"status":"UP"}< HTTP/1.1 200 OK
+
+=== Why, seen by Payments ===
+# The client only sees a closed connection. The reasons are in the log of the server,
+# with PYTHONASYNCIODEBUG=1 and LOG_LEVEL=DEBUG (only for this test):
+$ kubectl logs deploy/payments-mtls
+ssl.SSLError: [SSL: PEER_DID_NOT_RETURN_A_CERTIFICATE] peer did not return a certificate (_ssl.c:1011)
+ssl.SSLError: [SSL: PEER_DID_NOT_RETURN_A_CERTIFICATE] peer did not return a certificate (_ssl.c:1011)
+ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)
+ssl.SSLCertVerificationError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate (_ssl.c:1011)
+2026-12-24 11:41:54,272 WARNING security Refund refused to shipping
+INFO:     10.42.0.21:41652 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 403 Forbidden
+INFO:     10.42.0.21:41654 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 200 OK
+INFO:     10.42.0.21:41660 - "POST /api/payments/order/0f2e0772-b161-4815-a0f9-7b9fc03b5f78/refund HTTP/1.1" 200 OK
+ssl.SSLError: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1011)
+ssl.SSLError: [SSL: TLSV1_ALERT_UNKNOWN_CA] tlsv1 alert unknown ca (_ssl.c:1011)
+
+
+############ Docker Compose, 28/12/2026: certificates signed by the CA of the team (services/auth/make_secrets.sh)
+# $ docker compose --profile mtls up -d payments-mtls
+# The client runs in the network of Compose, with the code given to Orders in Q9.
+
+# Preparation: user-1 pays order aff100ab-fcd7-46c0-80bd-b290fa41dfce, then cancels it.
+order: CANCELLED, payment: SUCCESS
+
+# b. no client certificate
+certificate: none
+no HTTP answer: RemoteProtocolError: Server disconnected without sending a response.
+
+# c. says "orders", signed by another CA
+certificate: untrusted-orders
+no HTTP answer: RemoteProtocolError: Server disconnected without sending a response.
+
+# Shipping, trusted certificate
+certificate: shipping
+HTTP 403 {"message":"Only the Orders service may refund a payment"}
+
+payment: SUCCESS
+
+# a. Orders
+certificate: orders
+HTTP 200 {"id":"payment-dc6aa58a","orderId":"aff100ab-fcd7-46c0-80bd-b290fa41dfce","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:48:21Z"}
+
+# Orders asks again
+certificate: orders
+HTTP 200 {"id":"payment-dc6aa58a","orderId":"aff100ab-fcd7-46c0-80bd-b290fa41dfce","amount":199.0,"method":"CARD","status":"REFUNDED","createdAt":"2026-12-28T09:48:21Z"}
+
+payment: REFUNDED
+
+# Port 8445 is not published on the host:
+payments: 0.0.0.0:8085->8085/tcp, [::]:8085->8085/tcp
+payments-mtls: 8085/tcp
+
+# Log of the server
+INFO:     172.22.0.13:52094 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 403 Forbidden
+2026-12-28 09:48:48,901 WARNING security Refund refused to shipping
+INFO:     172.22.0.13:37400 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 200 OK
+INFO:     172.22.0.13:37416 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 200 OK
+
+
+############ Docker Compose, 30/12/2026: complete system with Orders 3.0 and the certificates of scripts/make_service_certs.sh
+# Orders asks for the refund by itself (services/orders/refunds.py). Calls of the customer go through the gateway.
+
+# 1. user-1 pays order 29043447-ce88-493c-aa2c-67a622681553, then cancels it
+pay 201 {"id":"payment-9140f318","orderId":"29043447-ce88-493c-aa2c-67a622681553","amount":8499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T15:41:00Z"}
+order status: PAID
+payment after 1 s: {'id': 'payment-9140f318', 'orderId': '29043447-ce88-493c-aa2c-67a622681553', 'amount': 8499.0, 'method': 'CARD', 'status': 'REFUNDED', 'createdAt': '2026-12-30T15:41:00Z'}
+Orders:  2026-12-30 15:41:02,335 INFO refunds Refund of order 29043447-ce88-493c-aa2c-67a622681553: REFUNDED
+
+# 2. refund of a paid order asked by someone else
+no client certificate                                      no HTTP answer: Server disconnected without sending a response.
+secrets/test/rogue-payments (signed by another CA)         no HTTP answer: Server disconnected without sending a response.
+secrets/shipping (our CA, but not Orders)                  HTTP 403 {"message":"Only the Orders service may refund a payment"}
+secrets/payments (our CA, but not Orders)                  HTTP 403 {"message":"Only the Orders service may refund a payment"}
+port 8085, without a certificate                           HTTP 403 {"message":"Only the Orders service may refund a payment"}
+
+# 3. payments-mtls is stopped while user-1 cancels order 59e961bf-97b8-41e7-9b5d-a8bb7364782a
+Orders:  2026-12-30 15:41:30,563 WARNING refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: Payments unreachable ([Errno -2] Name or service not known)
+Orders:  2026-12-30 15:41:36,631 WARNING refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: Payments unreachable ([Errno -2] Name or service not known)
+Orders:  2026-12-30 15:41:46,728 WARNING refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: Payments unreachable ([Errno -2] Name or service not known)
+# payments-mtls is started again
+Orders:  2026-12-30 15:42:03,013 INFO refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: REFUNDED
+
+# 4. the process of payments ends, Docker restarts the container, then user-1 pays a new order
+with the NGINX sidecar (first version)      pay 503 {"message":"Orders service is unavailable"}
+without it, Payments shows its certificate  pay 201 {"id":"payment-9851a108","orderId":"91d45a68-ceb9-4020-9b15-64f9a5875328","amount":8499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T15:42:28Z"}
+
+
+############ Kubernetes (k3s v1.34.1), 30/12/2026: Orders 3.0, Inventory lab9, secrets of scripts/k8s_secrets.sh
+# The token is signed by the code of Auth, which is not deployed in this cluster. Kafka and RabbitMQ are not either.
+order 201 PENDING_PAYMENT
+pay 201 {"id":"payment-0ef4a662","orderId":"fa4a4fb7-7fc4-4301-8a0b-2d77b33088df","amount":8499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T15:48:58Z"}
+order status: PAID
+cancel 200 CANCELLED
+payment after 1 s: REFUNDED
+Orders:  2026-12-30 15:48:58,844 INFO httpx HTTP Request: POST https://payments-mtls:8445/api/payments/order/fa4a4fb7-7fc4-4301-8a0b-2d77b33088df/refund "HTTP/1.1 200 OK"
+# after the replacement of the payments-mtls Pod, a second order:
+payment after 1 s: REFUNDED

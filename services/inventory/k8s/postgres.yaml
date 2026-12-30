@@ -1,0 +1,65 @@
+# Lab 8 - PostgreSQL for Inventory (single instance, persistent volume).
+# Create the Secret first (not committed), see docs/lab8-inventory/DEPLOY.md
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: inventory-postgres-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-postgres
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: inventory-postgres
+  template:
+    metadata:
+      labels:
+        app: inventory-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: inventory_user
+            - name: POSTGRES_DB
+              value: inventory_db
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: inventory-db
+                  key: password
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "inventory_user", "-d", "inventory_db"]
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: inventory-postgres-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-postgres
+spec:
+  selector:
+    app: inventory-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

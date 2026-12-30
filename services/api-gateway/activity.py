@@ -52,6 +52,10 @@ def identify_client(user_agent: str):
 class ActivityMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request, call_next):
+        # Docker and Kubernetes call /health every few seconds: not a client activity.
+        if request.url.path == "/health":
+            return await call_next(request)
+
         start = time.perf_counter()
         status_code = 500
 
@@ -107,9 +111,10 @@ class ActivityMiddleware(BaseHTTPMiddleware):
                 task.add_done_callback(tasks.discard)
 
     async def _send_activity(self, request, activity):
-        analytics_url = request.app.state.services.get(
+        # The Registry first (Lab 5 Problem 2), then ANALYTICS_SERVICE_URL.
+        analytics_url = request.app.state.registry.resolve(
             "analytics-service"
-        )
+        ) or request.app.state.services.get("analytics-service")
 
         if not analytics_url:
             logger.debug("analytics-service is not registered")

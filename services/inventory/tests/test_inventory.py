@@ -1,26 +1,11 @@
-
 import pytest
-import database
-import shutil
-from pathlib import Path
 from fastapi.testclient import TestClient
 from main import app
 
 
 @pytest.fixture
-def client(tmp_path, monkeypatch):
-
-    test_db = tmp_path / "inventory.db"
-
-    source_db_dir = (
-        Path(database.__file__).resolve().parent / "db"
-    )
-
-    shutil.copy(source_db_dir / "schema.sql", tmp_path)
-    shutil.copy(source_db_dir / "seed.sql", tmp_path)
-
-    monkeypatch.setattr(database, "DB_PATH", test_db)
-    monkeypatch.setattr(database, "DB_DIR", tmp_path)
+def client(postgres_test_db, monkeypatch):
+    monkeypatch.setenv("INVENTORY_GRPC_ENABLED", "0")
 
     with TestClient(app) as test_client:
         yield test_client
@@ -70,6 +55,7 @@ def test_check_insufficient_stock(client):
         }
     )
 
+    assert response.status_code == 200
     assert response.json()["available"] is False
 
 
@@ -87,12 +73,10 @@ def test_reserve_stock(client):
     assert response.json()["success"] is True
 
     stock = client.get("/api/inventory/1")
-
     assert stock.json()["stock"] == 10
 
 
 def test_reservation_atomicity(client):
-
     response = client.post(
         "/api/inventory/reserve",
         json={
@@ -105,18 +89,16 @@ def test_reservation_atomicity(client):
 
     assert response.status_code == 409
 
-    # Product 1 must remain unchanged
+    # Both products must remain unchanged.
     stock1 = client.get("/api/inventory/1")
     assert stock1.json()["stock"] == 12
 
-    # Product 2 must also remain unchanged
     stock2 = client.get("/api/inventory/2")
     assert stock2.json()["stock"] == 20
 
 
 def test_release_stock(client):
-
-    client.post(
+    reservation = client.post(
         "/api/inventory/reserve",
         json={
             "items": [
@@ -124,6 +106,7 @@ def test_release_stock(client):
             ]
         }
     )
+    assert reservation.status_code == 200
 
     response = client.post(
         "/api/inventory/release",
@@ -138,5 +121,35 @@ def test_release_stock(client):
     assert response.json()["success"] is True
 
     stock = client.get("/api/inventory/1")
-
     assert stock.json()["stock"] == 12
+
+def test_saga_reserve_and_release_are_idempotent(postgres_test_db):
+    import stock_logic
+
+    stock_logic.reserve({1: 2}, "order-a")
+    stock_logic.reserve({1: 2}, "order-a")
+    assert stock_logic.get_stock(1) == 10
+
+    stock_logic.release({1: 2}, "order-a")
+    stock_logic.release({1: 2}, "order-a")
+    assert stock_logic.get_stock(1) == 12
+
+
+def test_saga_release_before_reserve_blocks_late_reserve(postgres_test_db):
+    import pytest
+    import stock_logic
+
+    stock_logic.release({1: 2}, "order-b")
+    with pytest.raises(stock_logic.ReservationReleased):
+        stock_logic.reserve({1: 2}, "order-b")
+    assert stock_logic.get_stock(1) == 12
+
+
+def test_saga_failed_reserve_leaves_no_reservation(postgres_test_db):
+    import pytest
+    import stock_logic
+
+    with pytest.raises(stock_logic.InsufficientStock):
+        stock_logic.reserve({1: 999}, "order-c")
+    stock_logic.reserve({1: 1}, "order-c")
+    assert stock_logic.get_stock(1) == 11

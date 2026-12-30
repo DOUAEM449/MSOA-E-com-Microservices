@@ -1,7 +1,7 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Optional
 
 import httpx
@@ -12,8 +12,9 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from inventory_client import GrpcInventoryGateway, RestInventoryGateway
-from events import close_producer
-from database import DATABASE_PATH, DatabasePath, initialize_database
+import saga
+from outbox import OutboxRelay
+from database import DATABASE_URL, create_pool, initialize_database
 from schemas import CreateOrderInput, OrderStatus, UpdateStatusInput
 from service import (
     cancel_order,
@@ -32,14 +33,14 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(
-    database_path: Optional[DatabasePath] = None,
+    database_url: Optional[str] = None,
     catalog_url: Optional[str] = None,
     inventory_url: Optional[str] = None,
     http_transport: Optional[httpx.AsyncBaseTransport] = None,
     inventory_transport: Optional[str] = None,
     inventory_grpc_address: Optional[str] = None,
 ) -> FastAPI:
-    resolved_database_path = Path(database_path or DATABASE_PATH)
+    resolved_database_url = database_url or DATABASE_URL
     resolved_catalog_url = (catalog_url or os.getenv(
         "CATALOG_URL", "http://127.0.0.1:8082"
     )).rstrip("/")
@@ -58,8 +59,13 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        initialize_database(resolved_database_path)
-        app.state.database_path = resolved_database_path
+        database = create_pool(resolved_database_url)
+        try:
+            initialize_database(database)
+        except Exception:
+            database.close()
+            raise
+        app.state.database = database
         app.state.catalog_url = resolved_catalog_url
         app.state.inventory_url = resolved_inventory_url
         app.state.http_client = httpx.AsyncClient(
@@ -78,12 +84,26 @@ def create_app(
                 app.state.http_client, resolved_inventory_url
             )
         logger.info("Orders -> Inventory transport: %s", resolved_inventory_transport)
+
+        async def recover_sagas() -> None:
+            while True:
+                try:
+                    await saga.recover(database, app.state.inventory)
+                except Exception:
+                    logger.exception("Saga recovery failed, will retry")
+                await asyncio.sleep(30)
+
+        recovery = asyncio.create_task(recover_sagas())
+        relay = OutboxRelay(database)
+        relay.start()
         try:
             yield
         finally:
+            recovery.cancel()
+            relay.stop()
             await app.state.inventory.close()
-            close_producer()
             await app.state.http_client.aclose()
+            database.close()
 
     application = FastAPI(
         title="Orders Service",
@@ -154,16 +174,16 @@ def create_app(
 
     @application.get("/api/orders")
     async def list_orders(user_id: str = Query(alias="userId", min_length=1)) -> list:
-        return get_orders(application.state.database_path, user_id.strip())
+        return get_orders(application.state.database, user_id.strip())
 
     @application.get("/api/orders/{order_id}")
     async def read_order(order_id: str) -> dict:
-        return get_order(application.state.database_path, order_id)
+        return get_order(application.state.database, order_id)
 
     @application.post("/api/orders", status_code=201)
     async def post_order(payload: CreateOrderInput) -> dict:
         return await create_order(
-            application.state.database_path,
+            application.state.database,
             application.state.http_client,
             application.state.catalog_url,
             application.state.inventory,
@@ -175,7 +195,7 @@ def create_app(
         order_id: str, payload: UpdateStatusInput
     ) -> dict:
         return await update_order_status(
-            application.state.database_path,
+            application.state.database,
             application.state.inventory,
             order_id,
             OrderStatus(payload.status),
@@ -184,7 +204,7 @@ def create_app(
     @application.post("/api/orders/{order_id}/cancel")
     async def post_cancel_order(order_id: str) -> dict:
         return await cancel_order(
-            application.state.database_path,
+            application.state.database,
             application.state.inventory,
             order_id,
         )

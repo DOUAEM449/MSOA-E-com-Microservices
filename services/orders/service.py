@@ -1,18 +1,19 @@
 import asyncio
 import logging
 import math
-import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 from uuid import uuid4
 
 import httpx
+import psycopg
 from fastapi import HTTPException
 
-from database import DatabasePath, get_connection
+import outbox
+import saga
+from database import Database
 from schemas import CreateOrderInput, OrderStatus
-from events import publish_event
 
 if TYPE_CHECKING:
     from inventory_client import InventoryGateway
@@ -30,15 +31,15 @@ STATUS_TRANSITIONS = {
 RESERVABLE_STATUSES = {OrderStatus.PENDING_PAYMENT, OrderStatus.PAID}
 
 
-def _created_at() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace(
+def _format_timestamp(value: datetime) -> str:
+    return value.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace(
         "+00:00", "Z"
     )
 
 
-def _load_order(connection: sqlite3.Connection, order_id: str) -> Optional[Dict[str, Any]]:
+def _load_order(connection: psycopg.Connection, order_id: str) -> Optional[Dict[str, Any]]:
     order = connection.execute(
-        "SELECT * FROM orders WHERE id = ?", (order_id,)
+        "SELECT * FROM orders WHERE id = %s", (order_id,)
     ).fetchone()
     if order is None:
         return None
@@ -47,7 +48,7 @@ def _load_order(connection: sqlite3.Connection, order_id: str) -> Optional[Dict[
         """
         SELECT product_id, name, price, quantity
         FROM order_items
-        WHERE order_id = ?
+        WHERE order_id = %s
         ORDER BY id
         """,
         (order_id,),
@@ -64,29 +65,29 @@ def _load_order(connection: sqlite3.Connection, order_id: str) -> Optional[Dict[
             {
                 "productId": item["product_id"],
                 "name": item["name"],
-                "price": item["price"],
+                "price": float(item["price"]),
                 "quantity": item["quantity"],
             }
             for item in items
         ],
-        "total": order["total"],
+        "total": float(order["total"]),
         "status": order["status"],
-        "createdAt": order["created_at"],
+        "createdAt": _format_timestamp(order["created_at"]),
     }
 
 
-def get_order(database_path: DatabasePath, order_id: str) -> Dict[str, Any]:
-    with get_connection(database_path) as connection:
+def get_order(database: Database, order_id: str) -> Dict[str, Any]:
+    with database.connection() as connection:
         order = _load_order(connection, order_id)
     if order is None:
         raise HTTPException(status_code=404, detail="Order not found.")
     return order
 
 
-def get_orders(database_path: DatabasePath, user_id: str) -> List[Dict[str, Any]]:
-    with get_connection(database_path) as connection:
+def get_orders(database: Database, user_id: str) -> List[Dict[str, Any]]:
+    with database.connection() as connection:
         rows = connection.execute(
-            "SELECT id FROM orders WHERE user_id = ? ORDER BY created_at DESC, id",
+            "SELECT id FROM orders WHERE user_id = %s ORDER BY created_at DESC, id",
             (user_id,),
         ).fetchall()
         return [
@@ -179,12 +180,13 @@ async def _catalog_products(
 
 
 async def _reserve_inventory(
-    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]]
+    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]],
+    order_id: str = "",
 ) -> None:
     try:
         response = await client.post(
             f"{inventory_url.rstrip('/')}/api/inventory/reserve",
-            json={"items": items},
+            json={"items": items, "orderId": order_id},
         )
     except httpx.TimeoutException:
         logger.warning("Inventory reservation request timed out")
@@ -205,12 +207,13 @@ async def _reserve_inventory(
 
 
 async def _release_inventory(
-    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]]
+    client: httpx.AsyncClient, inventory_url: str, items: List[Dict[str, int]],
+    order_id: str = "",
 ) -> None:
     try:
         response = await client.post(
             f"{inventory_url.rstrip('/')}/api/inventory/release",
-            json={"items": items},
+            json={"items": items, "orderId": order_id},
         )
     except httpx.TimeoutException:
         logger.warning("Inventory release request timed out")
@@ -231,7 +234,7 @@ async def _release_inventory(
 
 
 async def create_order(
-    database_path: DatabasePath,
+    database: Database,
     client: httpx.AsyncClient,
     catalog_url: str,
     inventory: "InventoryGateway",
@@ -275,17 +278,29 @@ async def create_order(
         raise HTTPException(status_code=400, detail="Order total is invalid.")
 
     await inventory.ensure_available(inventory_items)
-    await inventory.reserve(inventory_items)
+
+    # Saga (orchestration), see saga.py
     order_id = str(uuid4())
-    created_at = _created_at()
+    saga.start(database, order_id, inventory_items)
     try:
-        with get_connection(database_path) as connection:
+        await inventory.reserve(inventory_items, order_id)
+    except HTTPException as error:
+        if error.status_code < 500:
+            saga.compensated(database, order_id)  # refused: nothing was reserved
+        else:
+            # No clear answer (timeout, crash): the stock may be reserved.
+            await saga.compensate(database, inventory, order_id)
+        raise
+
+    created_at = datetime.now(timezone.utc)
+    try:
+        with database.connection() as connection:
             connection.execute(
                 """
                 INSERT INTO orders (
                     id, user_id, customer_name, customer_address,
                     customer_city, total, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
                 (
                     order_id,
@@ -293,41 +308,54 @@ async def create_order(
                     payload.customer.name,
                     payload.customer.address,
                     payload.customer.city,
-                    total,
+                    total_decimal,
                     OrderStatus.PENDING_PAYMENT.value,
                     created_at,
                 ),
             )
-            connection.executemany(
+            connection.cursor().executemany(
                 """
                 INSERT INTO order_items (order_id, product_id, name, price, quantity)
-                VALUES (?, ?, ?, ?, ?)
+                VALUES (%s, %s, %s, %s, %s)
                 """,
                 [
                     (
                         order_id,
                         item["productId"],
                         item["name"],
-                        item["price"],
+                        Decimal(str(item["price"])),
                         item["quantity"],
                     )
                     for item in order_items
                 ],
             )
-    except sqlite3.Error:
-        logger.exception("Could not persist order %s", order_id)
-        try:
-            await inventory.release(inventory_items)
-        except HTTPException:
-            logger.exception(
-                "Could not compensate inventory reservation for order %s",
+            saga.complete(connection, order_id)
+            outbox.add_event(
+                connection,
+                "OrderCreated",
                 order_id,
+                {
+                    "userId": payload.user_id,
+                    "total": total,
+                    "itemsCount": len(order_items),
+                    "items": [
+                        {
+                            "productId": item["productId"],
+                            "quantity": item["quantity"],
+                            "price": item["price"],
+                        }
+                        for item in order_items
+                    ],
+                },
             )
+    except (psycopg.Error, saga.SagaAborted):
+        logger.exception("Could not persist order %s", order_id)
+        if not await saga.compensate(database, inventory, order_id):
             raise HTTPException(
                 status_code=500,
                 detail=(
-                    "Order creation failed and reserved stock could not be "
-                    "released. Contact support."
+                    "Order creation failed. The reserved stock will be released "
+                    "automatically."
                 ),
             )
         raise HTTPException(
@@ -335,35 +363,16 @@ async def create_order(
             detail="Order could not be saved. Reserved stock was released.",
         )
 
-    order = get_order(database_path, order_id)
-
-    # Lab 4 (Kafka): publish OrderCreated only after the order is persisted.
-    publish_event(
-        event_type="OrderCreated",
-        source="orders",
-        order_id=order_id,
-        data={
-            "userId": order["userId"],
-            "total": order["total"],
-            "itemsCount": len(order["items"]),
-            "items": [
-                {
-                    "productId": item["productId"],
-                    "quantity": item["quantity"],
-                    "price": item["price"],
-                }
-                for item in order["items"]
-            ],
-        },
-    )
-    return order
+    return get_order(database, order_id)
 
 
 def _load_order_and_status(
-    connection: sqlite3.Connection, order_id: str
+    connection: psycopg.Connection, order_id: str
 ) -> Tuple[Dict[str, Any], OrderStatus]:
+    # FOR UPDATE locks this order until the transaction ends: two replicas cannot
+    # change the same order at the same time. Other orders are not blocked.
     row = connection.execute(
-        "SELECT status FROM orders WHERE id = ?", (order_id,)
+        "SELECT status FROM orders WHERE id = %s FOR UPDATE", (order_id,)
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=404, detail="Order not found.")
@@ -381,17 +390,15 @@ def _load_order_and_status(
 
 
 async def update_order_status(
-    database_path: DatabasePath,
+    database: Database,
     inventory: "InventoryGateway",
     order_id: str,
     new_status: OrderStatus,
 ) -> Dict[str, Any]:
     if new_status == OrderStatus.CANCELLED:
-        return await cancel_order(database_path, inventory, order_id)
+        return await cancel_order(database, inventory, order_id)
 
-    previous_status = None
-    with get_connection(database_path) as connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with database.connection() as connection:
         _, current_status = _load_order_and_status(connection, order_id)
         # Same status again is accepted without change (idempotent): Shipping sets
         # SHIPPED/DELIVERED, then the frontend tracker sends the same status.
@@ -401,31 +408,25 @@ async def update_order_status(
                     status_code=409,
                     detail=f"Invalid status transition: {current_status.value} to {new_status.value}.",
                 )
-            previous_status = current_status.value
             connection.execute(
-                "UPDATE orders SET status = ? WHERE id = ?",
+                "UPDATE orders SET status = %s WHERE id = %s",
                 (new_status.value, order_id),
             )
-    order = get_order(database_path, order_id)
-
-    # Lab 4 (Kafka): publish only when the status actually changed.
-    if previous_status is not None:
-        publish_event(
-            event_type="OrderStatusChanged",
-            source="orders",
-            order_id=order_id,
-            data={"from": previous_status, "to": new_status.value},
-        )
-    return order
+            outbox.add_event(
+                connection,
+                "OrderStatusChanged",
+                order_id,
+                {"from": current_status.value, "to": new_status.value},
+            )
+    return get_order(database, order_id)
 
 
 async def cancel_order(
-    database_path: DatabasePath,
+    database: Database,
     inventory: "InventoryGateway",
     order_id: str,
 ) -> Dict[str, Any]:
-    with get_connection(database_path) as connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with database.connection() as connection:
         order, current_status = _load_order_and_status(connection, order_id)
         if current_status not in RESERVABLE_STATUSES:
             raise HTTPException(
@@ -434,24 +435,26 @@ async def cancel_order(
             )
         previous_status = current_status.value
         connection.execute(
-            "UPDATE orders SET status = ? WHERE id = ?",
+            "UPDATE orders SET status = %s WHERE id = %s",
             (OrderStatus.CANCELLED.value, order_id),
         )
+        has_saga = saga.begin_cancellation(connection, order_id, previous_status)
 
     items = [
         {"productId": item["productId"], "quantity": item["quantity"]}
         for item in order["items"]
     ]
     try:
-        await inventory.release(items)
+        await inventory.release(items, order_id if has_saga else "")
     except HTTPException:
         try:
-            with get_connection(database_path) as connection:
+            with database.connection() as connection:
                 connection.execute(
-                    "UPDATE orders SET status = ? WHERE id = ? AND status = ?",
+                    "UPDATE orders SET status = %s WHERE id = %s AND status = %s",
                     (previous_status, order_id, OrderStatus.CANCELLED.value),
                 )
-        except sqlite3.Error:
+                saga.undo_cancellation(connection, order_id)
+        except psycopg.Error:
             logger.exception("Could not restore status for cancelled order %s", order_id)
             raise HTTPException(
                 status_code=500,
@@ -461,4 +464,14 @@ async def cancel_order(
                 ),
             )
         raise
-    return get_order(database_path, order_id)
+    if has_saga:
+        saga.compensated(database, order_id)  # also records the event
+    else:
+        with database.connection() as connection:
+            outbox.add_event(
+                connection,
+                "OrderStatusChanged",
+                order_id,
+                {"from": previous_status, "to": OrderStatus.CANCELLED.value},
+            )
+    return get_order(database, order_id)

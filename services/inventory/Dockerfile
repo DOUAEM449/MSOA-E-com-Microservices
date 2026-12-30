@@ -1,5 +1,6 @@
 
-FROM python:3.14-slim
+# Same Python version as the other services.
+FROM python:3.12-slim
 
 WORKDIR /app
 
@@ -8,7 +9,7 @@ ENV PYTHONUNBUFFERED=1
 
 COPY requirements.txt .
 
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir --retries 10 --timeout 60 -r requirements.txt
 
 COPY . .
 

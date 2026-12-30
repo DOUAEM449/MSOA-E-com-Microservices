@@ -11,6 +11,7 @@ import psycopg
 from fastapi import HTTPException
 
 import outbox
+import refunds
 import saga
 from database import Database
 from schemas import CreateOrderInput, OrderStatus
@@ -474,4 +475,5 @@ async def cancel_order(
                 order_id,
                 {"from": previous_status, "to": OrderStatus.CANCELLED.value},
             )
+            refunds.request(connection, order_id)
     return get_order(database, order_id)

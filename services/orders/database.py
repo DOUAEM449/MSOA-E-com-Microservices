@@ -51,6 +51,12 @@ CREATE TABLE IF NOT EXISTS order_outbox (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     event JSONB NOT NULL
 );
+CREATE TABLE IF NOT EXISTS order_refunds (
+    order_id TEXT PRIMARY KEY REFERENCES orders(id),
+    state TEXT NOT NULL DEFAULT 'PENDING' CHECK (state IN ('PENDING', 'REFUNDED', 'NOT_PAID')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    next_try TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 CREATE INDEX IF NOT EXISTS idx_sagas_unfinished ON order_sagas(updated_at)
     WHERE state IN ('STARTED', 'COMPENSATING');
 CREATE INDEX IF NOT EXISTS idx_orders_user_created ON orders(user_id, created_at DESC);

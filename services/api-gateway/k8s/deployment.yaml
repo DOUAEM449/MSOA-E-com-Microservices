@@ -1,5 +1,5 @@
 # Lab 7 - Q2: Deployment of the API Gateway
-# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+# Keeps 3 identical Pods of the image published on Docker Hub running at all times.
 apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
 kind: Deployment
 metadata:
@@ -18,7 +18,7 @@ spec:
     spec:
       containers:
         - name: api-gateway          # Q2e: container name, Docker Hub image and port
-          image: douaemoussaoui1/api-gateway:1.0
+          image: douaemoussaoui1/api-gateway:3.0
           ports:
             - containerPort: 8080
           env:                       # Q2f: services to register (logical name = Kubernetes Service)
@@ -31,6 +31,13 @@ spec:
                 payments-service=http://payments:8085
                 shipping-service=http://shipping:8086
                 events-analytics-service=http://analytics:8087
+                analytics-service=http://analytics:8087
+                dashboard-service=http://dashboard:8088
+            - name: REGISTRY_TOKEN   # Lab 9: only who knows it can register an address
+              valueFrom:
+                secretKeyRef:
+                  name: api-gateway
+                  key: registry-token
           # The Service Registry (Lab 5) lives in the memory of each gateway process.
           # A single "registrar" job, as in Docker Compose, would fill only one of the
           # 3 Pods, and a replacement Pod would start empty (503 on every route).
@@ -52,10 +59,11 @@ spec:
                             time.sleep(0.5)
                     for pair in os.environ["SERVICES"].split():
                         name, address = pair.split("=", 1)
-                        httpx.post(gw + "/registry/register", json={"name": name, "address": address}).raise_for_status()
+                        httpx.post(gw + "/registry/register", json={"name": name, "address": address},
+                                   headers={"X-Registry-Token": os.environ["REGISTRY_TOKEN"]}).raise_for_status()
           resources:                 # Q2g: measured in the running Pods (see answers)
             requests:
-              cpu: 100m              # idle < 1 %, a few % of a core at 30 requests per second
+              cpu: 200m              # Lab 9: the HPA compares the usage to this value
               memory: 96Mi           # measured 44 to 50 MiB
             limits:
               cpu: 500m

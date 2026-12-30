@@ -8,6 +8,7 @@ import httpx
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from main import create_app
+from keys import ADMIN  # noqa: E402
 
 
 def make_client(
@@ -43,7 +44,7 @@ def make_client(
         http_transport=httpx.MockTransport(upstream),
         inventory_transport="rest",
     )
-    return TestClient(app)
+    return TestClient(app, headers=ADMIN)
 
 
 def create_payload() -> Dict:

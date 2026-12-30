@@ -4,7 +4,8 @@
 # so the leader can deploy without the source code. Image names come from
 # .env (copy .env.example to .env and put each member's Docker Hub image).
 #
-#   bash services/auth/make_secrets.sh          once: JWT keys of Auth (Lab 9, Git Bash)
+#   bash services/auth/make_secrets.sh          once: JWT keys and CA (Lab 9, Git Bash)
+#   bash scripts/make_service_certs.sh          once: mTLS certificate of each service
 #   docker compose config                       validate this file        (Q13a)
 #   docker compose up -d --pull missing         pull missing images + start everything (Q13b)
 #   docker compose ps                           status
@@ -106,6 +107,22 @@ services:
       KAFKA_CLUSTERS_0_NAME: msoa
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:19092
 
+  # ---------------------------------------------------------------- security (Lab 9)
+  # One-shot job that gives the PUBLIC key of Auth, and only it, to the services that
+  # verify JWTs. They mount the volume jwt-public and wait for this job.
+  # Do not mount the file itself: when it is missing, Docker creates a folder with its name,
+  # and make_secrets.sh can no longer write the key.
+  jwt-public-key:
+    image: ${PAYMENTS_IMAGE:?set PAYMENTS_IMAGE in .env}
+    restart: "no"
+    volumes:
+      - ./services/auth/secrets/jwt:/auth:ro
+      - jwt-public:/public
+    command:
+      - sh
+      - -c
+      - install -m 644 /auth/public.pem /public/ || { echo "Run first - bash services/auth/make_secrets.sh"; exit 1; }
+
   # ---------------------------------------------------------------- microservices
   # Each service keeps its usual port inside the container, so the addresses
   # are the same as in the previous labs (only the host name changes).
@@ -149,13 +166,35 @@ services:
       auth-db:
         condition: service_healthy
 
+  # Lab 8: database owned by Catalog only.
+  catalog-db:
+    image: postgres:17
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5438:5432"
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_USER: catalog
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:-catalog}
+    volumes:
+      - catalog-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catalog", "-d", "catalog"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
   catalog:
     <<: *service-defaults
     image: ${CATALOG_IMAGE:?set CATALOG_IMAGE in .env}
     ports:
       - "8082:8082"
-    volumes:
-      - catalog-data:/app/db
+    environment:
+      <<: *common-env
+      DATABASE_URL: postgresql://catalog:${CATALOG_DB_PASSWORD:-catalog}@catalog-db:5432/catalog
+    depends_on:
+      catalog-db:
+        condition: service_healthy
 
   inventory:
     <<: *service-defaults
@@ -166,7 +205,14 @@ services:
     environment:
       <<: *common-env
       DATABASE_URL: postgresql://inventory_user:${INVENTORY_DB_PASSWORD:-inventory}@inventory-postgres:5432/inventory_db
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+      GRPC_TLS_DIR: /etc/tls            # gRPC over mTLS: only the certificate of Orders is accepted
+    volumes:
+      - jwt-public:/etc/jwt:ro
+      - ./secrets/inventory:/etc/tls:ro
     depends_on:
+      jwt-public-key:
+        condition: service_completed_successfully
       inventory-postgres:
         condition: service_healthy
 
@@ -218,7 +264,16 @@ services:
       INVENTORY_URL: http://inventory:8083
       INVENTORY_GRPC_ADDR: inventory:50051
       ORDERS_DATABASE_URL: postgresql://orders:${ORDERS_DB_PASSWORD:-orders}@orders-db:5432/orders
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+      TLS_DIR: /etc/tls                 # mTLS: server on 8444, and client of Inventory and Payments
+      # Payments 3.0 accepts refunds only over mTLS: https://payments-mtls:8445
+      PAYMENTS_REFUND_URL: ${PAYMENTS_REFUND_URL:-http://payments:8085}
+    volumes:
+      - jwt-public:/etc/jwt:ro
+      - ./secrets/orders:/etc/tls:ro
     depends_on:
+      jwt-public-key:
+        condition: service_completed_successfully
       orders-db:
         condition: service_healthy
       catalog:
@@ -254,7 +309,7 @@ services:
       - "8085:8085"
     environment:
       <<: *common-env
-      ORDERS_URL: http://orders:8084
+      ORDERS_URL: http://127.0.0.1:9084      # its sidecar, below
       DATABASE_URL: postgresql://payments:${PAYMENTS_DB_PASSWORD:-payments}@payments-db:5432/payments
     depends_on:
       payments-db:
@@ -266,6 +321,23 @@ services:
       kafka-init:
         condition: service_completed_successfully
 
+  # Lab 9 (mTLS): sidecars. Orders accepts Payments and Shipping only with their certificate,
+  # on port 8444. Each sidecar shares the network of its service (same 127.0.0.1).
+  payments-orders-proxy: &orders-proxy
+    image: nginx:alpine
+    restart: unless-stopped
+    network_mode: "service:payments"
+    environment:
+      NGINX_ENTRYPOINT_LOCAL_RESOLVERS: "1"
+      ORDERS_HOST: orders
+    volumes:
+      - ./deploy/orders-mtls-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./secrets/payments:/etc/tls:ro
+    depends_on:
+      payments:
+        condition: service_started
+        restart: true
+
   shipping:
     <<: *service-defaults
     image: ${SHIPPING_IMAGE:?set SHIPPING_IMAGE in .env}
@@ -273,7 +345,7 @@ services:
       - "8086:8086"
     environment:
       <<: *common-env
-      ORDERS_URL: http://orders:8084
+      ORDERS_URL: http://127.0.0.1:9084      # its sidecar, below
     volumes:
       - shipping-data:/app/db
     depends_on:
@@ -283,6 +355,17 @@ services:
         condition: service_healthy
       kafka-init:
         condition: service_completed_successfully
+
+  shipping-orders-proxy:
+    <<: *orders-proxy
+    network_mode: "service:shipping"
+    volumes:
+      - ./deploy/orders-mtls-proxy.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./secrets/shipping:/etc/tls:ro
+    depends_on:
+      shipping:
+        condition: service_started
+        restart: true
 
   # Lab 8: database owned by Analytics only.
   analytics-db:
@@ -310,7 +393,12 @@ services:
     environment:
       <<: *common-env
       ANALYTICS_DATABASE_URL: postgresql://analytics:${ANALYTICS_DB_PASSWORD:-analytics}@analytics-db:5432/analytics
+      JWT_PUBLIC_KEY_FILE: /etc/jwt/public.pem
+    volumes:
+      - jwt-public:/etc/jwt:ro
     depends_on:
+      jwt-public-key:
+        condition: service_completed_successfully
       analytics-db:
         condition: service_healthy
       kafka-init:
@@ -353,6 +441,9 @@ services:
     image: ${GATEWAY_IMAGE:?set GATEWAY_IMAGE in .env}
     ports:
       - "8080:8080"
+    environment:
+      <<: *common-env
+      REGISTRY_TOKEN: ${REGISTRY_TOKEN:-msoa-registry}   # Lab 9: needed to register an address
     # Addresses come from the Service Registry, filled by the "registrar" job below.
     depends_on:
       - auth
@@ -374,6 +465,7 @@ services:
       - api-gateway
     environment:
       GATEWAY: http://api-gateway:8080
+      REGISTRY_TOKEN: ${REGISTRY_TOKEN:-msoa-registry}
       SERVICES: >-
         auth-service=http://auth:8081
         catalog-service=http://catalog:8082
@@ -397,14 +489,15 @@ services:
                 time.sleep(1)
         for pair in os.environ["SERVICES"].split():
             name, address = pair.split("=", 1)
-            r = httpx.post(gw + "/registry/register", json={"name": name, "address": address})
+            r = httpx.post(gw + "/registry/register", json={"name": name, "address": address}, headers={"X-Registry-Token": os.environ["REGISTRY_TOKEN"]})
             print(r.status_code, name, address, flush=True)
             r.raise_for_status()
 
 volumes:
   rabbitmq-data:
   auth-pgdata:
-  catalog-data:
+  catalog-pgdata:
+  jwt-public:                   # Lab 9, public key of Auth
   inventory-postgres-data:
   dashboard-postgres-data:
   orders-pgdata:

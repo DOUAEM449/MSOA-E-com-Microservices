@@ -6,3 +6,4 @@ protobuf>=7.35
 grpcio-tools
 confluent-kafka>=2.6,<3.0
 psycopg[binary,pool]>=3.2,<4.0
+pyjwt[crypto]>=2.10,<3.0

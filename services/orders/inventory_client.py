@@ -11,6 +11,8 @@ Orders exposes are unchanged.
 """
 import asyncio
 import logging
+import os
+from pathlib import Path
 from typing import Dict, List, Optional, Protocol
 
 import grpc
@@ -85,6 +87,17 @@ def _stock_request(items: Items, order_id: str = "") -> inventory_pb2.StockReque
     ])
 
 
+def _open_channel(address: str) -> grpc.aio.Channel:
+    """Lab 9: mTLS when TLS_DIR is set. Inventory then accepts only the certificate of Orders."""
+    tls_dir = os.getenv("TLS_DIR")
+    if not tls_dir:
+        return grpc.aio.insecure_channel(address)
+    ca, key, certificate = (
+        (Path(tls_dir) / name).read_bytes() for name in ("ca.crt", "tls.key", "tls.crt")
+    )
+    return grpc.aio.secure_channel(address, grpc.ssl_channel_credentials(ca, key, certificate))
+
+
 class GrpcInventoryGateway:
     """gRPC client: Protobuf over one persistent HTTP/2 channel."""
 
@@ -92,7 +105,7 @@ class GrpcInventoryGateway:
                  channel: Optional[grpc.aio.Channel] = None):
         self.address = address
         self._timeout = timeout
-        self._channel = channel or grpc.aio.insecure_channel(address)
+        self._channel = channel or _open_channel(address)
         self._stub = inventory_pb2_grpc.InventoryServiceStub(self._channel)
 
     async def check_availability(self, product_id: int, quantity: int) -> inventory_pb2.AvailabilityResponse:

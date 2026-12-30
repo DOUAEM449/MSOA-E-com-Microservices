@@ -17,5 +17,7 @@ RUN pip install --no-cache-dir --retries 10 --timeout 60 -r requirements.txt
 COPY . .
 
 EXPOSE 8084
+# mTLS, only for the other microservices (Lab 9)
+EXPOSE 8444
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8084"]
+CMD ["python", "serve.py"]

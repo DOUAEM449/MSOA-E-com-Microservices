@@ -1,0 +1,18 @@
+# Lab 9 (mTLS): sidecar of Payments and Shipping. Their code still calls plain HTTP, on
+# 127.0.0.1 only; this proxy sends the request to Orders over mTLS, with their certificate.
+server {
+    listen 127.0.0.1:9084;
+    resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;
+    set $upstream ${ORDERS_HOST};
+
+    location / {
+        proxy_pass https://$upstream:8444$request_uri;
+        proxy_http_version 1.1;
+        proxy_ssl_certificate         /etc/tls/tls.crt;
+        proxy_ssl_certificate_key     /etc/tls/tls.key;
+        proxy_ssl_trusted_certificate /etc/tls/ca.crt;
+        proxy_ssl_verify on;
+        proxy_ssl_name orders;          # the server must prove that it is Orders
+        proxy_ssl_server_name on;
+    }
+}

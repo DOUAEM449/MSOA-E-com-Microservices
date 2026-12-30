@@ -123,6 +123,10 @@ def create_app(
                 },
             )
 
+        # Lab 9: only the Gateway itself records activities, clients cannot invent them.
+        if service_name == "analytics-service" and request.method != "GET":
+            return JSONResponse(status_code=405, content={"error": "Method not allowed"}, headers={"Allow": "GET"})
+
         # 2. Resolve the current address through the Registry.
         base_url = discovery.resolve(
             service_name,

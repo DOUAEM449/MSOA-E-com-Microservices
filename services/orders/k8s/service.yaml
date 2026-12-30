@@ -11,5 +11,9 @@ spec:
   selector:                          # Q3c: sends traffic to the Pods labelled app=orders
     app: orders
   ports:
-    - port: 8084                     # Q3d: port of the Service
+    - name: http
+      port: 8084                     # Q3d: port of the Service
       targetPort: 8084               # Q3d: port the container listens on
+    - name: mtls                     # Lab 9: only with a client certificate
+      port: 8444
+      targetPort: 8444

@@ -4,10 +4,14 @@ Each test gets its own empty schema, dropped at the end: real orders are not tou
 """
 
 import os
+import sys
 from uuid import uuid4
 
 import psycopg
 import pytest
+
+sys.path.insert(0, os.path.dirname(__file__))
+import keys  # noqa: E402,F401  (sets JWT_PUBLIC_KEY_FILE)
 
 # No Kafka in the tests: the events stay in the order_outbox table.
 os.environ["KAFKA_BOOTSTRAP_SERVERS"] = ""

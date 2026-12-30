@@ -5,13 +5,14 @@ Code : [`services/payments/`](../) · Kubernetes : [`k8s/`](../k8s/) · preuves 
 Tests :
 - **24/12/2026, Kubernetes** (k3s v1.34.1, 1 nœud, 4 CPU) : autoscaling et mTLS.
 - **28/12/2026, Docker Compose**, avec le vrai service Auth 3.0 de Youssef, l'API Gateway, Orders, Catalog, Inventory, Kafka et RabbitMQ : JWT, OAuth 2.0, et mTLS avec la CA de l'équipe.
+- **30/12/2026, Docker Compose et Kubernetes**, avec Orders 3.0 (Douae) et Inventory du Lab 9 (Amal) : mTLS dans les deux sens et remboursement automatique.
 
 | Questions | État |
 |---|---|
 | Q1 à Q3 (autoscaling) | fait et mesuré pour Payments |
 | Q4, Q6, Q7 (JWT) | fait et testé pour Payments, en direct et à travers l'API Gateway |
 | Q5 (Auth émet le JWT) | fait par Youssef ([PR 56](https://github.com/DOUAEM449/MSOA-E-com-Microservices/pull/56)) |
-| Q8 à Q10 (mTLS) | fait et testé côté Payments. Orders n'appelle pas encore le remboursement (**Douae**) |
+| Q8 à Q10 (mTLS) | fait et testé avec Orders : annuler une commande payée la rembourse |
 | Q11, Q12 (OAuth 2.0) | scénario du comptable fait et testé avec Auth |
 
 ## Problem 1 — Variations de charge
@@ -48,10 +49,9 @@ Le HPA ne fait rien si l'écart à la cible est inférieur à 10 % (tolérance p
 | [`postgres.yaml`](../k8s/postgres.yaml) | nouveau : une base commune à tous les Pods, à la place du volume SQLite du Lab 7 |
 
 ```bash
-bash services/auth/make_secrets.sh        # une fois : clés JWT et CA de l'équipe, jamais dans git
+bash services/auth/make_secrets.sh && bash scripts/make_service_certs.sh   # une fois : clés JWT, CA et certificats
+bash scripts/k8s_secrets.sh               # les met dans le cluster, avec le mot de passe de la base
 cd services/payments
-kubectl create secret generic payments-db --from-literal=password=<mot-de-passe>
-kubectl create configmap jwt-public-key --from-file=../auth/secrets/jwt/public.pem
 kubectl apply -f k8s/postgres.yaml -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/hpa.yaml
 ```
 
@@ -163,17 +163,18 @@ Les tests automatiques couvrent aussi `alg: none`, HS256 signé avec la clé pub
 | Communication | Risque |
 |---|---|
 | **Orders → Payments** : remboursement | un service compromis se fait passer pour Orders et rembourse. **Choisie pour la Q9** |
-| Payments → Orders : lire la commande, la passer à `PAID` | une fausse demande `PAID` fait livrer une commande non payée |
+| Payments → Orders : lire la commande, la passer à `PAID` | une fausse demande `PAID` fait livrer une commande non payée. **Protégée aussi**, sur le port 8444 d'Orders |
 | Gateway → Payments | les JWT circulent en clair |
 | Payments → PostgreSQL, RabbitMQ, Kafka | montants, adresses des clients, mots de passe |
 
-**b. Certificats** ([`generate_certs.py`](../tools/generate_certs.py))
+**b. Certificats** ([`make_service_certs.sh`](../../../scripts/make_service_certs.sh), commun à l'équipe)
 
-| Certificat | Pour qui | Usage |
-|---|---|---|
-| `ca.crt` | tous les services | vérifier les autres |
-| `server/tls.crt` + clé | Payments | serveur (`serverAuth`) |
-| `orders.crt` + clé | Orders | client (`clientAuth`) |
+| Dossier | Pour qui | Noms DNS | Usage |
+|---|---|---|---|
+| `secrets/payments` | Payments | `payments`, `payments-mtls` | serveur pour Orders, client d'Orders |
+| `secrets/orders` | Orders | `orders` | serveur pour Payments, client de Payments |
+
+Chaque dossier contient `tls.crt`, sa clé `tls.key`, et `ca.crt` pour vérifier les autres. Un conteneur ne reçoit que le sien.
 
 La confiance passe par une **autorité interne**, commune à l'équipe et créée par [`make_secrets.sh`](../../auth/make_secrets.sh) : chaque service accepte les certificats qu'elle signe, sans connaître les autres à l'avance. L'identité est le nom DNS du certificat (`subjectAltName`). La clé `ca.key` ne va jamais dans le cluster : celui qui l'a peut créer n'importe quelle identité. Les certificats durent 90 jours. En production, `cert-manager` ou un service mesh les renouvellerait automatiquement.
 
@@ -189,20 +190,15 @@ Deux contrôles différents :
 Sur le port 8085, le remboursement répond toujours `403`, même à un administrateur.
 
 ```bash
-python tools/generate_certs.py                                                  # une fois
-kubectl create secret generic payments-tls --from-file=certs/server             # Kubernetes
-kubectl apply -f k8s/mtls.yaml
-docker compose --profile mtls up -d payments-mtls                               # ou Compose
+docker compose up -d                 # Compose : payments-mtls démarre avec le reste
+kubectl apply -f k8s/mtls.yaml       # Kubernetes, après scripts/k8s_secrets.sh (Q2)
 ```
 
-Côté Orders (Douae), l'appel sera :
+**Côté Orders (Douae)** : [`refunds.py`](../../orders/refunds.py) appelle `https://payments-mtls:8445` avec le certificat `orders` après chaque annulation, et recommence jusqu'à la réponse.
 
-```python
-context = ssl.create_default_context(cafile="ca.crt")
-context.load_cert_chain("orders.crt", "orders.key")
-client = httpx.AsyncClient(verify=context)
-await client.post(f"https://payments-mtls:8445/api/payments/order/{order_id}/refund")
-```
+**L'autre sens, Payments → Orders** : Payments présente son certificat lui-même (`_orders_tls` dans [`main.py`](../main.py)) quand `ORDERS_URL` commence par `https`. Orders lui permet seulement de lire une commande et de la passer à `PAID`.
+
+> **Problème trouvé pendant les tests.** Au départ, un sidecar NGINX présentait ce certificat à la place de Payments, en partageant son réseau. Dans Compose, quand Payments plantait et que Docker le redémarrait, il recevait un nouveau réseau et le sidecar restait dans l'ancien : tous les paiements répondaient `503` jusqu'à une intervention manuelle. Sans sidecar, le même test passe.
 
 ### Q10 — Vérification ([`q10-mtls.txt`](evidence/lab9/q10-mtls.txt))
 
@@ -218,6 +214,14 @@ Mêmes résultats dans Kubernetes et dans Compose. Les raisons viennent du log d
 - **b et c** échouent pendant la négociation TLS : il n'y a pas de code HTTP. En c, le nom est le bon, mais n'importe qui peut écrire « orders » dans un certificat : c'est la signature de la CA qui compte.
 - **La vérification est mutuelle** : sans `ca.crt`, le client refuse aussi le serveur.
 - **Chiffrement** : TLS 1.3, `TLS_AES_256_GCM_SHA384`.
+
+**Scénario complet avec Orders 3.0**, à travers l'API Gateway :
+
+| Situation | Résultat |
+|---|---|
+| Le client paie, puis annule | paiement `REFUNDED` en 1 à 2 s, sans autre action |
+| `payments-mtls` arrêté pendant l'annulation | l'annulation réussit, Orders réessaie, remboursé après le redémarrage |
+| Payments plante, Docker le redémarre | le paiement suivant répond **201** |
 
 ## Problem 4 — Partenaires externes
 
@@ -239,7 +243,7 @@ Mêmes résultats dans Kubernetes et dans Compose. Les raisons viennent du log d
 | **Stock** | `inventory:read`, `inventory:update` | quantités seulement ; pas `reserve` ni `release`, réservés à Orders | client credentials |
 | **Fournisseurs** | `catalog:create`, `catalog:update` | seulement **ses** produits : le scope ne suffit pas, il faut comparer `sub` au fournisseur du produit | authorization code + PKCE |
 
-Ces scopes sont ceux qu'Auth accepte ([`oauth.py`](../../auth/oauth.py)). La [PR 55](https://github.com/DOUAEM449/MSOA-E-com-Microservices/pull/55) (Amal) ajoute à Inventory l'endpoint qui fixe une quantité. Catalog n'a encore ni écriture ni notion de fournisseur (Salma).
+Ces scopes sont ceux qu'Auth accepte ([`oauth.py`](../../auth/oauth.py)). Inventory a l'endpoint qui fixe une quantité ([PR 55](https://github.com/DOUAEM449/MSOA-E-com-Microservices/pull/55), Amal). Catalog n'a encore ni écriture ni notion de fournisseur (Salma).
 
 ### Q12 — Accès du comptable
 
@@ -263,9 +267,9 @@ Résultats ([`q12-oauth.txt`](evidence/lab9/q12-oauth.txt)) :
 
 ## Tests automatiques
 
-103 tests réussis sur PostgreSQL 16 ([`pytest.txt`](evidence/lab9/pytest.txt)), dont 46 pour le Lab 9. Ceux du mTLS ouvrent de vraies connexions TLS.
+104 tests réussis sur PostgreSQL 16 ([`pytest.txt`](evidence/lab9/pytest.txt)), dont 47 pour le Lab 9. Ceux du mTLS ouvrent de vraies connexions TLS.
 
 ## Ce qu'il reste à faire en équipe
 
-- **Orders (Douae)** : appeler le remboursement en mTLS après une annulation, puis retirer `profiles: [mtls]` de `payments-mtls` dans `compose.yaml`. Quand Orders demandera un JWT, prévoir les appels de Payments (lire la commande, la passer à `PAID`) : ils n'ont pas toujours d'utilisateur, le mTLS avec un certificat client `payments` convient mieux.
+- **Shipping (Imane)** : il utilise encore le sidecar NGINX, avec le même problème après un redémarrage (Q9). La fonction `_orders_tls` de Payments peut être reprise.
 - **Auth sur Kubernetes (Youssef)** : son Deployment utilise encore l'image 1.0, sans les clés JWT. Dans le cluster, Payments 3.0 refuse les jetons de cette version.

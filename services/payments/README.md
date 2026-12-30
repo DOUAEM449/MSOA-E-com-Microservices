@@ -53,12 +53,15 @@ The service starts on **http://localhost:8085**, and **https://localhost:8445** 
 
 The token is the one returned by `POST /api/auth/login`.
 
-With Compose, `payments` starts with the other services. The mTLS server is optional, because Orders does not call it yet:
+With Compose, `payments` and `payments-mtls` start with the other services, once the keys and certificates exist:
 
 ```bash
-python services/payments/tools/generate_certs.py
-docker compose --profile mtls up -d payments-mtls
+bash services/auth/make_secrets.sh
+bash scripts/make_service_certs.sh   # --force if ./secrets was created before Payments 3.0
+docker compose up -d
 ```
+
+Orders 3.0 only accepts Payments with its certificate, so the full scenario needs Compose or Kubernetes.
 
 The detailed contract is available in [API_CONTRACT.md](API_CONTRACT.md).
 
@@ -82,9 +85,9 @@ Set the `token` variable (see its description) and the `orderId` variable to a v
 | Variable     | Default                    | Description               |
 |--------------|----------------------------|---------------------------|
 | `DATABASE_URL` | `postgresql://payments:payments@127.0.0.1:5436/payments` | PostgreSQL database (Lab 8) |
-| `ORDERS_URL` | `http://localhost:8084`    | URL of the Orders service |
+| `ORDERS_URL` | `http://127.0.0.1:8084`    | URL of the Orders service. With `https://`, Payments shows its certificate (Lab 9) |
 | `JWT_PUBLIC_KEY_FILE` | `../auth/secrets/jwt/public.pem` | Public key of Auth (Lab 9) |
-| `TLS_DIR` | `certs/server` | `tls.crt`, `tls.key` and `ca.crt` of the mTLS server (Lab 9) |
+| `TLS_DIR` | `certs/server` | `tls.crt`, `tls.key` and `ca.crt`, for the mTLS server and the calls to Orders (Lab 9) |
 | `MTLS_PORT` | `8445` | Port of `mtls_server.py` (Lab 9) |
 | `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672/%2F` | RabbitMQ broker (Lab 4) |
 | `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka broker (Labs 4 and 8) |

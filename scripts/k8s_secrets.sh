@@ -14,7 +14,7 @@ for service in orders inventory payments shipping; do
   apply secret generic "$service-tls" --from-file="secrets/$service"
 done
 # Random values, kept when they already exist: the databases were created with them.
-for service in orders analytics; do
+for service in orders payments analytics; do
   kubectl -n "$NS" get secret "$service-db" >/dev/null 2>&1 && continue
   password=$(openssl rand -hex 16)
   apply secret generic "$service-db" --from-literal=password="$password" \

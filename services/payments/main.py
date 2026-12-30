@@ -1,8 +1,10 @@
 import asyncio
 import logging
 import os
+import ssl
 from contextlib import asynccontextmanager
-from typing import Optional
+from pathlib import Path
+from typing import Optional, Union
 
 import httpx
 import psycopg
@@ -56,6 +58,16 @@ async def _settle_periodically(application: FastAPI) -> None:
             logger.exception("Could not settle the stale payments, will try again")
 
 
+def _orders_tls(orders_url: str) -> Union[ssl.SSLContext, bool]:
+    """Lab 9 (mTLS): with https, prove to Orders that we are Payments and trust only our CA."""
+    if not orders_url.startswith("https://"):
+        return True
+    tls = Path(os.environ["TLS_DIR"])
+    context = ssl.create_default_context(cafile=str(tls / "ca.crt"))
+    context.load_cert_chain(tls / "tls.crt", tls / "tls.key")
+    return context
+
+
 def create_app(
     database_url: Optional[str] = None,
     orders_url: Optional[str] = None,
@@ -91,6 +103,7 @@ def create_app(
                 max_keepalive_connections=20
             ),
             transport=http_transport,
+            verify=_orders_tls(resolved_orders_url),
         )
         # Lab 4: RabbitMQ producer (connects lazily on the first payment).
         application.state.shipment_publisher = (

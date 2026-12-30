@@ -47,8 +47,8 @@ spec:
               value: /etc/jwt/public.pem
             - name: TLS_DIR               # Lab 9: mTLS server on 8444, and client of Inventory
               value: /etc/tls
-            - name: PAYMENTS_REFUND_URL   # Payments 3.0: https://payments:8445 (mTLS)
-              value: http://payments:8085
+            - name: PAYMENTS_REFUND_URL   # refunds are accepted only over mTLS
+              value: https://payments-mtls:8445
           resources:                 # Q2g: measured with docker stats (see answers)
             requests:
               cpu: 200m              # Lab 9: the HPA compares the usage to this value

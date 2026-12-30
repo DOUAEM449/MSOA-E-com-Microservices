@@ -1,9 +1,7 @@
 # Lab 7 - Q2: Deployment of the Payments microservice (Taha)
 # Lab 9: PostgreSQL instead of the SQLite volume, tokens verified with the public
 # key of Auth, and a number of replicas decided by hpa.yaml.
-# Before applying it, create (never committed):
-#   kubectl create secret generic payments-db --from-literal=password=<password>
-#   kubectl create configmap jwt-public-key --from-file=../auth/secrets/jwt/public.pem
+# Before applying it: bash scripts/k8s_secrets.sh (password, public key, certificate).
 apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
 kind: Deployment
 metadata:
@@ -37,8 +35,10 @@ spec:
               value: postgresql://payments:$(DB_PASSWORD)@payments-db:5432/payments
             - name: JWT_PUBLIC_KEY_FILE   # Lab 9: verifies the tokens without calling Auth
               value: /etc/payments/jwt/public.pem
-            - name: ORDERS_URL       # reads the order, then marks it PAID (REST)
-              value: http://orders:8084
+            - name: ORDERS_URL       # reads the order, then marks it PAID (REST over mTLS)
+              value: https://orders:8444
+            - name: TLS_DIR          # certificate shown to Orders (Lab 9)
+              value: /etc/payments/tls
             - name: RABBITMQ_URL     # ShipmentRequested message for Shipping (Lab 4)
               value: amqp://guest:guest@rabbitmq:5672/%2F
             - name: KAFKA_BOOTSTRAP_SERVERS   # PaymentCompleted event for Analytics (Lab 4)
@@ -75,7 +75,13 @@ spec:
             - name: jwt-public-key
               mountPath: /etc/payments/jwt
               readOnly: true
+            - name: tls
+              mountPath: /etc/payments/tls
+              readOnly: true
       volumes:
         - name: jwt-public-key
           configMap:
             name: jwt-public-key
+        - name: tls
+          secret:
+            secretName: payments-tls

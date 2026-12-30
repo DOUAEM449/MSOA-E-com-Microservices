@@ -1,10 +1,11 @@
-# 28/12/2026 - PostgreSQL 16 (postgres:16-alpine), Windows
+# 30/12/2026 - PostgreSQL 16 (postgres:16-alpine), Windows
 $ python -m pytest tests/ -v
 ============================= test session starts =============================
 platform win32 -- Python 3.10.11, pytest-9.2.0, pluggy-1.7.0
+cachedir: .pytest_cache
 rootdir: services/payments
 plugins: anyio-4.16.0
-collecting ... collected 103 items
+collecting ... collected 104 items
 
 tests/test_events.py::test_event_uses_the_team_envelope PASSED           [  0%]
 tests/test_events.py::test_rolled_back_transaction_leaves_no_event PASSED [  1%]
@@ -23,14 +24,15 @@ tests/test_mtls.py::test_shipping_certificate_is_trusted_but_cannot_refund PASSE
 tests/test_mtls.py::test_orders_certificate_does_not_replace_a_token PASSED [ 14%]
 tests/test_mtls.py::test_client_verifies_the_server_too PASSED           [ 15%]
 tests/test_mtls.py::test_plain_http_is_refused PASSED                    [ 16%]
-tests/test_payments.py::test_health PASSED                               [ 17%]
-tests/test_payments.py::test_list_payments_empty PASSED                  [ 18%]
-tests/test_payments.py::test_create_payment_success PASSED               [ 19%]
-tests/test_payments.py::test_create_and_list_payments PASSED             [ 20%]
-tests/test_payments.py::test_get_payment_by_order PASSED                 [ 21%]
-tests/test_payments.py::test_get_payment_by_order_not_found PASSED       [ 22%]
-tests/test_payments.py::test_duplicate_payment_returns_409 PASSED        [ 23%]
-tests/test_payments.py::test_order_not_found_returns_404 PASSED          [ 24%]
+tests/test_mtls.py::test_payments_shows_its_certificate_to_orders PASSED [ 17%]
+tests/test_payments.py::test_health PASSED                               [ 18%]
+tests/test_payments.py::test_list_payments_empty PASSED                  [ 19%]
+tests/test_payments.py::test_create_payment_success PASSED               [ 20%]
+tests/test_payments.py::test_create_and_list_payments PASSED             [ 21%]
+tests/test_payments.py::test_get_payment_by_order PASSED                 [ 22%]
+tests/test_payments.py::test_get_payment_by_order_not_found PASSED       [ 23%]
+tests/test_payments.py::test_duplicate_payment_returns_409 PASSED        [ 24%]
+tests/test_payments.py::test_order_not_found_returns_404 PASSED          [ 25%]
 tests/test_payments.py::test_order_not_pending_payment_returns_409 PASSED [ 25%]
 tests/test_payments.py::test_missing_orderId_returns_400 PASSED          [ 26%]
 tests/test_payments.py::test_missing_method_returns_400 PASSED           [ 27%]
@@ -40,23 +42,23 @@ tests/test_payments.py::test_patch_409_rolls_back_payment PASSED         [ 30%]
 tests/test_payments.py::test_validation_errors_use_message_shape PASSED  [ 31%]
 tests/test_payments.py::test_cors_preflight PASSED                       [ 32%]
 tests/test_saga.py::test_lost_answer_but_order_is_paid_keeps_the_payment PASSED [ 33%]
-tests/test_saga.py::test_no_answer_at_all_leaves_the_payment_pending PASSED [ 33%]
-tests/test_saga.py::test_pending_payment_is_completed_when_orders_is_back PASSED [ 34%]
-tests/test_saga.py::test_pending_payment_is_retried_when_the_order_was_not_paid PASSED [ 35%]
-tests/test_saga.py::test_pending_payment_of_a_cancelled_order_is_abandoned PASSED [ 36%]
-tests/test_saga.py::test_recent_pending_payment_is_left_alone PASSED     [ 37%]
-tests/test_saga.py::test_stale_payment_is_claimed_by_one_replica_only PASSED [ 38%]
-tests/test_saga.py::test_refund_after_cancellation PASSED                [ 39%]
-tests/test_saga.py::test_refund_is_idempotent PASSED                     [ 40%]
-tests/test_saga.py::test_concurrent_refunds_publish_one_event PASSED     [ 41%]
-tests/test_saga.py::test_refund_refused_when_order_is_not_cancelled[PAID] PASSED [ 42%]
-tests/test_saga.py::test_refund_refused_when_order_is_not_cancelled[SHIPPED] PASSED [ 43%]
-tests/test_saga.py::test_refund_refused_when_order_is_not_cancelled[DELIVERED] PASSED [ 44%]
-tests/test_saga.py::test_refund_without_payment_returns_404 PASSED       [ 45%]
-tests/test_saga.py::test_refund_of_a_pending_payment_returns_409 PASSED  [ 46%]
-tests/test_saga.py::test_refund_when_orders_is_down_returns_503 PASSED   [ 47%]
-tests/test_saga.py::test_concurrent_payments_of_one_order PASSED         [ 48%]
-tests/test_saga.py::test_refused_payment_publishes_payment_failed PASSED [ 49%]
+tests/test_saga.py::test_no_answer_at_all_leaves_the_payment_pending PASSED [ 34%]
+tests/test_saga.py::test_pending_payment_is_completed_when_orders_is_back PASSED [ 35%]
+tests/test_saga.py::test_pending_payment_is_retried_when_the_order_was_not_paid PASSED [ 36%]
+tests/test_saga.py::test_pending_payment_of_a_cancelled_order_is_abandoned PASSED [ 37%]
+tests/test_saga.py::test_recent_pending_payment_is_left_alone PASSED     [ 38%]
+tests/test_saga.py::test_stale_payment_is_claimed_by_one_replica_only PASSED [ 39%]
+tests/test_saga.py::test_refund_after_cancellation PASSED                [ 40%]
+tests/test_saga.py::test_refund_is_idempotent PASSED                     [ 41%]
+tests/test_saga.py::test_concurrent_refunds_publish_one_event PASSED     [ 42%]
+tests/test_saga.py::test_refund_refused_when_order_is_not_cancelled[PAID] PASSED [ 43%]
+tests/test_saga.py::test_refund_refused_when_order_is_not_cancelled[SHIPPED] PASSED [ 44%]
+tests/test_saga.py::test_refund_refused_when_order_is_not_cancelled[DELIVERED] PASSED [ 45%]
+tests/test_saga.py::test_refund_without_payment_returns_404 PASSED       [ 46%]
+tests/test_saga.py::test_refund_of_a_pending_payment_returns_409 PASSED  [ 47%]
+tests/test_saga.py::test_refund_when_orders_is_down_returns_503 PASSED   [ 48%]
+tests/test_saga.py::test_concurrent_payments_of_one_order PASSED         [ 49%]
+tests/test_saga.py::test_refused_payment_publishes_payment_failed PASSED [ 50%]
 tests/test_saga.py::test_payments_survive_a_restart PASSED               [ 50%]
 tests/test_saga.py::test_database_error_returns_503 PASSED               [ 51%]
 tests/test_security.py::test_tokens_made_by_the_code_of_auth_are_accepted PASSED [ 52%]
@@ -74,15 +76,15 @@ tests/test_security.py::test_invalid_token[no expiry] PASSED             [ 63%]
 tests/test_security.py::test_invalid_token[no subject] PASSED            [ 64%]
 tests/test_security.py::test_invalid_token[no audience] PASSED           [ 65%]
 tests/test_security.py::test_expired_token PASSED                        [ 66%]
-tests/test_security.py::test_list_of_all_payments[customer] PASSED       [ 66%]
-tests/test_security.py::test_list_of_all_payments[other partner] PASSED  [ 67%]
-tests/test_security.py::test_list_of_all_payments[admin] PASSED          [ 68%]
-tests/test_security.py::test_list_of_all_payments[accountant] PASSED     [ 69%]
-tests/test_security.py::test_payment_of_an_order[owner] PASSED           [ 70%]
-tests/test_security.py::test_payment_of_an_order[other customer] PASSED  [ 71%]
-tests/test_security.py::test_payment_of_an_order[other partner] PASSED   [ 72%]
-tests/test_security.py::test_payment_of_an_order[admin] PASSED           [ 73%]
-tests/test_security.py::test_payment_of_an_order[accountant] PASSED      [ 74%]
+tests/test_security.py::test_list_of_all_payments[customer] PASSED       [ 67%]
+tests/test_security.py::test_list_of_all_payments[other partner] PASSED  [ 68%]
+tests/test_security.py::test_list_of_all_payments[admin] PASSED          [ 69%]
+tests/test_security.py::test_list_of_all_payments[accountant] PASSED     [ 70%]
+tests/test_security.py::test_payment_of_an_order[owner] PASSED           [ 71%]
+tests/test_security.py::test_payment_of_an_order[other customer] PASSED  [ 72%]
+tests/test_security.py::test_payment_of_an_order[other partner] PASSED   [ 73%]
+tests/test_security.py::test_payment_of_an_order[admin] PASSED           [ 74%]
+tests/test_security.py::test_payment_of_an_order[accountant] PASSED      [ 75%]
 tests/test_security.py::test_only_the_owner_pays_an_order[other customer] PASSED [ 75%]
 tests/test_security.py::test_only_the_owner_pays_an_order[admin] PASSED  [ 76%]
 tests/test_security.py::test_only_the_owner_pays_an_order[accountant] PASSED [ 77%]
@@ -110,4 +112,14 @@ tests/test_shipment_messaging.py::test_publisher_reuses_its_connection PASSED [ 
 tests/test_shipment_messaging.py::test_publisher_reconnects_once_after_lost_connection PASSED [ 99%]
 tests/test_shipment_messaging.py::test_publisher_returns_false_when_broker_unreachable PASSED [100%]
 
-======================= 103 passed in 69.21s (0:01:09) ========================
+============================== warnings summary ===============================
+fastapi\telemetry\_api.py:10
+  fastapi\telemetry\_api.py:10: DeprecationWarning: The opentelemetry._logs module is deprecated since version 1.46.0 and will be removed in a future release. Use opentelemetry.logs instead.
+    from opentelemetry._logs import Logger, LoggerProvider, SeverityNumber
+
+fastapi\testclient.py:1
+  fastapi\testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+====================== 104 passed, 2 warnings in 59.82s =======================

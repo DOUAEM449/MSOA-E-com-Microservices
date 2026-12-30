@@ -1,5 +1,5 @@
-# Lab 9 (mTLS): sidecar of Payments and Shipping. Their code still calls plain HTTP, on
-# 127.0.0.1 only; this proxy sends the request to Orders over mTLS, with their certificate.
+# Lab 9 (mTLS): sidecar of Shipping. Its code still calls plain HTTP, on
+# 127.0.0.1 only; this proxy sends the request to Orders over mTLS, with its certificate.
 server {
     listen 127.0.0.1:9084;
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s;

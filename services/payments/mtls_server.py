@@ -17,6 +17,7 @@ import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
 # tls.crt and tls.key of Payments, and ca.crt: only clients signed by this CA may connect.
+# main.py uses the same files to call Orders.
 DEFAULT_TLS_DIR = Path(__file__).resolve().parent / "certs" / "server"
 
 

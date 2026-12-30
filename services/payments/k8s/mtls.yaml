@@ -2,8 +2,7 @@
 # Same image as deployment.yaml, started with mtls_server.py. It is a separate
 # Deployment so that internal calls do not count in the CPU of the HPA.
 #
-# Certificates (tools/generate_certs.py), in a Secret that is not committed:
-#   kubectl create secret generic payments-tls --from-file=certs/server
+# The certificate (Secret payments-tls) comes from scripts/k8s_secrets.sh.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -37,7 +36,7 @@ spec:
             - name: DATABASE_URL
               value: postgresql://payments:$(DB_PASSWORD)@payments-db:5432/payments
             - name: ORDERS_URL
-              value: http://orders:8084
+              value: https://orders:8444
             - name: RABBITMQ_URL
               value: amqp://guest:guest@rabbitmq:5672/%2F
             - name: KAFKA_BOOTSTRAP_SERVERS
@@ -46,7 +45,7 @@ spec:
               value: ecommerce-events
             - name: JWT_PUBLIC_KEY_FILE
               value: /etc/payments/jwt/public.pem
-            - name: TLS_DIR          # tls.crt, tls.key, and ca.crt that signs the clients
+            - name: TLS_DIR          # tls.crt, tls.key, and ca.crt that signs the other services
               value: /etc/payments/tls
           resources:
             requests: { cpu: 50m, memory: 96Mi }

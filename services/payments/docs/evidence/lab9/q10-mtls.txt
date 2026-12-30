@@ -121,3 +121,43 @@ INFO:     172.22.0.13:52094 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-
 2026-12-28 09:48:48,901 WARNING security Refund refused to shipping
 INFO:     172.22.0.13:37400 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 200 OK
 INFO:     172.22.0.13:37416 - "POST /api/payments/order/aff100ab-fcd7-46c0-80bd-b290fa41dfce/refund HTTP/1.1" 200 OK
+
+
+############ Docker Compose, 30/12/2026: complete system with Orders 3.0 and the certificates of scripts/make_service_certs.sh
+# Orders asks for the refund by itself (services/orders/refunds.py). Calls of the customer go through the gateway.
+
+# 1. user-1 pays order 29043447-ce88-493c-aa2c-67a622681553, then cancels it
+pay 201 {"id":"payment-9140f318","orderId":"29043447-ce88-493c-aa2c-67a622681553","amount":8499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T15:41:00Z"}
+order status: PAID
+payment after 1 s: {'id': 'payment-9140f318', 'orderId': '29043447-ce88-493c-aa2c-67a622681553', 'amount': 8499.0, 'method': 'CARD', 'status': 'REFUNDED', 'createdAt': '2026-12-30T15:41:00Z'}
+Orders:  2026-12-30 15:41:02,335 INFO refunds Refund of order 29043447-ce88-493c-aa2c-67a622681553: REFUNDED
+
+# 2. refund of a paid order asked by someone else
+no client certificate                                      no HTTP answer: Server disconnected without sending a response.
+secrets/test/rogue-payments (signed by another CA)         no HTTP answer: Server disconnected without sending a response.
+secrets/shipping (our CA, but not Orders)                  HTTP 403 {"message":"Only the Orders service may refund a payment"}
+secrets/payments (our CA, but not Orders)                  HTTP 403 {"message":"Only the Orders service may refund a payment"}
+port 8085, without a certificate                           HTTP 403 {"message":"Only the Orders service may refund a payment"}
+
+# 3. payments-mtls is stopped while user-1 cancels order 59e961bf-97b8-41e7-9b5d-a8bb7364782a
+Orders:  2026-12-30 15:41:30,563 WARNING refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: Payments unreachable ([Errno -2] Name or service not known)
+Orders:  2026-12-30 15:41:36,631 WARNING refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: Payments unreachable ([Errno -2] Name or service not known)
+Orders:  2026-12-30 15:41:46,728 WARNING refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: Payments unreachable ([Errno -2] Name or service not known)
+# payments-mtls is started again
+Orders:  2026-12-30 15:42:03,013 INFO refunds Refund of order 59e961bf-97b8-41e7-9b5d-a8bb7364782a: REFUNDED
+
+# 4. the process of payments ends, Docker restarts the container, then user-1 pays a new order
+with the NGINX sidecar (first version)      pay 503 {"message":"Orders service is unavailable"}
+without it, Payments shows its certificate  pay 201 {"id":"payment-9851a108","orderId":"91d45a68-ceb9-4020-9b15-64f9a5875328","amount":8499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T15:42:28Z"}
+
+
+############ Kubernetes (k3s v1.34.1), 30/12/2026: Orders 3.0, Inventory lab9, secrets of scripts/k8s_secrets.sh
+# The token is signed by the code of Auth, which is not deployed in this cluster. Kafka and RabbitMQ are not either.
+order 201 PENDING_PAYMENT
+pay 201 {"id":"payment-0ef4a662","orderId":"fa4a4fb7-7fc4-4301-8a0b-2d77b33088df","amount":8499.0,"method":"CARD","status":"SUCCESS","createdAt":"2026-12-30T15:48:58Z"}
+order status: PAID
+cancel 200 CANCELLED
+payment after 1 s: REFUNDED
+Orders:  2026-12-30 15:48:58,844 INFO httpx HTTP Request: POST https://payments-mtls:8445/api/payments/order/fa4a4fb7-7fc4-4301-8a0b-2d77b33088df/refund "HTTP/1.1 200 OK"
+# after the replacement of the payments-mtls Pod, a second order:
+payment after 1 s: REFUNDED

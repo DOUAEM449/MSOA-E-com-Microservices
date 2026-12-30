@@ -5,7 +5,7 @@ Lab 9 - Create the mTLS certificates of Payments and its clients in certs/ (neve
     python tools/generate_certs.py           # keeps an existing certs/ folder
     python tools/generate_certs.py --force   # replaces everything
 
-    server/tls.crt, tls.key     server certificate of Payments
+    server/tls.crt, tls.key     certificate of Payments: server, and client of Orders
     server/ca.crt, ca.crt       the certificate authority every service trusts
     orders.crt/.key             client certificate of Orders, allowed to refund
     shipping.crt/.key           client certificate of Shipping: trusted, not allowed to refund
@@ -127,7 +127,7 @@ def generate(folder: Path, ca) -> None:
         "server/tls": create_certificate(
             ca,
             "payments",
-            [SERVER],
+            [SERVER, CLIENT],
             (
                 x509.DNSName("payments-mtls"),  # name in Compose and Kubernetes
                 x509.DNSName("localhost"),  # tests on this machine

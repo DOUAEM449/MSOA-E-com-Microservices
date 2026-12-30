@@ -37,7 +37,29 @@ Limite acceptée : PostgreSQL n'est pas mis à l'échelle. 6 Pods × 5 connexion
 
 ### Q3 — Observations
 
-@@Q3@@
+Kubernetes de Docker Desktop, avec metrics-server. La charge vient d'un Pod du cluster (`scripts/hpa_load.py`). Le débit a été choisi pour viser 3 × 40m = 120m au total en période normale et 3 × 180m = 540m en vente flash. Chaque scénario commence avec 3 Pods. Relevé complet : [hpa.txt](lab9-evidence/douae/hpa.txt).
+
+| Scénario | Service | Requêtes/s | CPU observé | Réplicas observés | Théorie |
+|---|---|---|---|---|---|
+| Normal | Orders | 12 | 14 à 25 % pendant 80 s, puis un pic à 101 % avec 1 Pod | 3 → 1 → 2 | 1 |
+| Normal | Gateway | 4 | 15 à 33 %, puis un pic à 107 % | 3 → 1 → 2 | 1 |
+| Normal | Analytics | 4 + 4 du Gateway | 15 à 25 %, puis un pic à 81 % | 3 → 1 → 2 | 1 |
+| Vente flash | Orders | 55 | 84 %, puis 81 % avec 4 Pods (649m au total) | 3 → 5 → 2 → 4 | 4 |
+| Vente flash | Gateway | 18 | 199 % avec 2 Pods, puis 79 % avec 6 Pods | 2 → 6 | 4 |
+| Vente flash | Analytics | 16 + 18 du Gateway | 120 % avec 2 Pods, puis 81 % avec 5 Pods | 2 → 5 | 4 |
+| Après la charge | les trois | 0 | 1 à 5 % | → 1 en 90 s environ | 1 |
+
+**Comparaison avec la théorie**
+
+- **Période normale : 1 Pod, comme calculé**, tant que la charge est restée autour de 20 %. Ensuite le CPU a augmenté sans que le débit change, et le HPA est passé à 2. Notre explication : le cluster partage un PC avec d'autres programmes, donc une même requête coûte plus ou moins de CPU selon le moment.
+- **Vente flash : Orders finit à 4 Pods, comme calculé**, mais il est passé par 5 puis 2. Au début, le CPU mesuré est en retard sur la charge (relevé toutes les 15 s) et le démarrage des Pods consomme aussi du CPU.
+- **Le Gateway et Analytics dépassent 4** : une requête leur a coûté plus que les 180m par Pod de l'énoncé. Le Gateway atteint le maximum de 6 et reste à 79 %, au-dessus de la cible : en production, il faudrait augmenter ce maximum.
+- Avec 1 Pod, la charge normale représente déjà 120m / 200m = 60 %, tout près de la cible de 70 %. Un petit pic suffit donc pour créer un 2e Pod.
+
+**Corrections trouvées grâce à ce test**
+
+- Les Pods ajoutés pendant la charge démarraient lentement et étaient redémarrés par la `livenessProbe` → ajout d'une `startupProbe` (60 s).
+- 7 requêtes ont échoué quand le HPA supprimait des Pods : ils s'arrêtaient avant que le cluster cesse de leur envoyer du trafic → `preStop` de 5 s. Au test suivant : **20 240 requêtes, aucune erreur**.
 
 ## Problem 2 — JWT
 

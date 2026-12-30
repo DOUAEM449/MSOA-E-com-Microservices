@@ -4,6 +4,7 @@
 import logging
 import os
 from concurrent import futures
+from pathlib import Path
 from typing import Optional
 
 import grpc
@@ -124,6 +125,21 @@ class InventoryServicer(
     def _run(self, context, operation, *args):
         name = operation.__name__
 
+        # Lab 9: with mTLS, a certificate signed by our CA is not enough,
+        # the caller must also be an allowed service.
+        if os.getenv("GRPC_TLS_DIR"):
+            caller = [
+                value.decode()
+                for value in context.auth_context().get("x509_common_name", [])
+            ]
+            allowed = os.getenv("GRPC_ALLOWED_CLIENTS", "orders").split(",")
+            if not set(caller) & set(allowed):
+                logger.warning("gRPC %s refused for caller %s", name, caller)
+                context.abort(
+                    grpc.StatusCode.PERMISSION_DENIED,
+                    "This service is not allowed to call Inventory.",
+                )
+
         try:
             response = operation(*args)
 
@@ -195,9 +211,18 @@ def create_server(port: Optional[int] = None) -> grpc.Server:
         server,
     )
 
-    bound = server.add_insecure_port(
-        f"[::]:{grpc_port() if port is None else port}"
-    )
+    address = f"[::]:{grpc_port() if port is None else port}"
+    tls_dir = os.getenv("GRPC_TLS_DIR")
+
+    if tls_dir:
+        read = lambda name: (Path(tls_dir) / name).read_bytes()
+        bound = server.add_secure_port(address, grpc.ssl_server_credentials(
+            [(read("tls.key"), read("tls.crt"))],
+            root_certificates=read("ca.crt"),
+            require_client_auth=True,
+        ))
+    else:
+        bound = server.add_insecure_port(address)
 
     if bound == 0:
         raise RuntimeError(

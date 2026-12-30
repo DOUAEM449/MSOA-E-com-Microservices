@@ -1,5 +1,5 @@
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from typing import List
@@ -11,6 +11,7 @@ import grpc_server
 import outbox
 import stock_logic
 from database import initialize_database
+from security import require_access
 
 logger = logging.getLogger("uvicorn.error")  # shown in the uvicorn console
 
@@ -104,6 +105,26 @@ def aggregate_items(items):
     return stock_logic.aggregate((item.productId, item.quantity) for item in items)
 
 
+class StockUpdate(BaseModel):
+    quantity: int = Field(ge=0, le=1_000_000, strict=True)
+
+
+# Lab 9: whole inventory and stock update, for administrators and the stock partner.
+@app.get("/api/inventory", dependencies=[Depends(require_access("inventory:read"))])
+def list_inventory():
+    return stock_logic.list_stock()
+
+
+@app.put("/api/inventory/{productId}",
+         dependencies=[Depends(require_access("inventory:update"))])
+def update_inventory(productId: int, update: StockUpdate):
+    try:
+        stock_logic.set_quantity(productId, update.quantity)
+    except stock_logic.ProductNotFound as error:
+        raise HTTPException(status_code=404, detail=error.message)
+    return {"productId": productId, "stock": update.quantity}
+
+
 # =====================================
 # 6. GET PRODUCT STOCK
 # =====================================
@@ -145,7 +166,7 @@ def check_inventory(request: InventoryRequest):
 # 8. RESERVE STOCK (ATOMIC)
 # =====================================
 
-@app.post("/api/inventory/reserve")
+@app.post("/api/inventory/reserve", dependencies=[Depends(require_access())])
 def reserve_inventory(request: InventoryRequest):
 
     try:
@@ -166,7 +187,7 @@ def reserve_inventory(request: InventoryRequest):
 # 9. RELEASE STOCK
 # =====================================
 
-@app.post("/api/inventory/release")
+@app.post("/api/inventory/release", dependencies=[Depends(require_access())])
 def release_inventory(request: InventoryRequest):
 
     try:

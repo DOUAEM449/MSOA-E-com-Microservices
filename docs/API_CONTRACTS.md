@@ -1,61 +1,146 @@
-# LAB 3 - API Contracts des six microservices
+# LAB 3 - Contrat API complet des six microservices
 
-- Format commun : JSON UTF-8
-- Header commun pour les corps : `Content-Type: application/json`
-- Header recommande pour la session : `Authorization: Bearer <token>`
-- Les identifiants des Catalog/Inventory sont des integers
-- Les identifiants des Orders/Payments/Shipping sont des strings
+Ce document regroupe dans un seul livrable les contrats HTTP des services Auth,
+Catalog, Inventory, Orders, Payments et Shipping. Les chemins ci-dessous sont
+relatifs a l'URL de base de chaque service.
+
+## Conventions generales
+
+- Encodage et format des donnees : JSON UTF-8.
+- Requetes avec un corps JSON : `Content-Type: application/json`.
+- Reponses JSON : `Content-Type: application/json`.
+- `Accept: application/json` est recommande.
+- Depuis le Lab 9, Auth, Inventory et Orders verifient le header
+  `Authorization: Bearer <token>` (voir ci-dessous). Catalog, Payments 2.0 et
+  Shipping 1.0 ne le verifient pas encore.
+- Les noms de proprietes des corps et reponses sont en `camelCase`.
+- Types d'identifiants : `integer` pour les produits; `string` pour utilisateurs,
+  commandes, paiements et expeditions.
+- Sauf indication contraire, un parametre de chemin ou de requete est obligatoire
+  lorsqu'il apparait dans le chemin ou dans la definition de l'operation.
+
+### Token JWT (Lab 9)
+
+Auth signe le token avec RS256. Les autres services le verifient sans appeler Auth,
+avec la cle publique et [`jwt_guard.py`](../services/auth/jwt_guard.py).
+
+| Claim | Valeur |
+|---|---|
+| `iss` | `auth-service` |
+| `aud` | `msoa-api` |
+| `sub` | Identifiant de l'utilisateur ou du partenaire |
+| `iat`, `exp` | Creation et expiration : 30 minutes (utilisateur), 15 minutes (partenaire) |
+| `role` | `CUSTOMER` ou `ADMIN` (utilisateur) |
+| `scope` | Droits d'un partenaire OAuth 2.0, ex. `inventory:read` |
+
+- `401` : token absent, invalide ou expire.
+- `403` : token valide, mais permission insuffisante.
+
+### Erreurs generiques et routes inconnues
+
+En plus des erreurs metier listees pour chaque operation, les frameworks retournent
+les erreurs suivantes si le client utilise un chemin ou une methode non exposes.
+
+| Service(s) | HTTP | Condition | Structure de reponse |
+|---|---|---|---|
+| Auth, Orders, Payments, Shipping | 404 | Chemin inconnu | `{"message":"Not Found"}` |
+| Auth, Orders, Payments, Shipping | 405 | Methode HTTP non autorisee sur le chemin | `{"message":"Method Not Allowed"}` |
+| Auth, Orders, Payments, Shipping | 500 | Erreur inattendue non geree | `{"message":"Internal server error"}` (le texte exact varie selon le service) |
+| Catalog, Inventory | 404 | Chemin inconnu ou ressource absente; le detail distingue les cas quand defini | `{"detail":"Not Found"}` ou detail metier |
+| Catalog, Inventory | 405 | Methode HTTP non autorisee sur le chemin | `{"detail":"Method Not Allowed"}` |
+| Catalog, Inventory | 422 | Parametre ou corps incompatible avec le schema | `{"detail":[{"loc":[...],"msg":"...","type":"..."}]}` |
+
+Auth convertit les erreurs de validation en HTTP 400 et en objet `message`.
+Orders, Payments et Shipping font de meme pour les corps/parametres valides par FastAPI.
+Catalog et Inventory conservent le schema de validation FastAPI en HTTP 422.
 
 ## 1. Auth Service
 
 - Responsable : Youssef
 - URL de base : `http://localhost:8081`
-- Prefixe : `/api/auth`
-- Contrat detaille : [Auth API_CONTRACT.md](../services/auth/API_CONTRACT.md)
+- Format : JSON UTF-8
+- Documentation interactive : `http://localhost:8081/docs`
+- Prefixe des operations : `/api/auth`
+- Contrat source : [services/auth/API_CONTRACT.md](../services/auth/API_CONTRACT.md)
+
+### Schema User
+
+| Champ | Type | Obligatoire | Format / description |
+|---|---|---|---|
+| `id` | string | oui | Identifiant unique |
+| `name` | string | oui | Nom complet |
+| `email` | string | oui | E-mail en minuscules |
+| `role` | string | oui | `CUSTOMER` ou `ADMIN` |
+
+Le mot de passe n'est jamais retourne. Toutes les erreurs Auth utilisent :
+
+```json
+{"message":"Description de l'erreur"}
+```
 
 ### `POST /api/auth/register`
 
-Creer un compte client.
+Description : cree un compte client; le mot de passe est stocke sous forme hachee.
 
-Request :
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Regle |
+|---|---|---|---|
+| `name` | string | oui | Non vide apres suppression des espaces |
+| `email` | string | oui | Format e-mail valide, unique sans tenir compte de la casse |
+| `password` | string | oui | Non vide, maximum 72 bytes |
 
 ```json
 {"name":"Youssef","email":"youssef@example.com","password":"Secret123"}
 ```
 
-| Champ | Type | Obligatoire | Regle |
-|---|---|---|---|
-| name | string | oui | non vide |
-| email | string | oui | format e-mail valide, unique |
-| password | string | oui | 1 a 72 bytes |
-
-Headers : `Content-Type: application/json`
-
-Success `201` :
+Succes : `201 Created`, body de type **User** :
 
 ```json
 {"id":"user-uuid","name":"Youssef","email":"youssef@example.com","role":"CUSTOMER"}
 ```
 
-Errors :
+Erreurs :
 
-| Code | Message |
-|---|---|
-| 400 | Champ absent, vide ou mot de passe trop long |
-| 409 | `Email already registered.` |
-| 500 | Erreur interne |
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 400 | Champ manquant, champ vide, e-mail invalide ou mot de passe > 72 bytes | `{"message":"..."}` |
+| 409 | E-mail deja enregistre | `{"message":"Email already registered."}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error."}` |
 
 ### `POST /api/auth/login`
 
-Request :
+Description : verifie les identifiants et ouvre une session.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Regle |
+|---|---|---|---|
+| `email` | string | oui | E-mail non vide; comparaison sans tenir compte de la casse |
+| `password` | string | oui | Non vide |
 
 ```json
 {"email":"demo@msoa.shop","password":"demo123"}
 ```
 
-Headers : `Content-Type: application/json`
+Succes : `200 OK`.
 
-Success `200` :
+| Champ reponse | Type | Description |
+|---|---|---|
+| `user` | object **User** | Profil sans mot de passe |
+| `token` | string | JWT signe RS256, valable 30 minutes |
 
 ```json
 {
@@ -64,185 +149,427 @@ Success `200` :
 }
 ```
 
-Errors : `400` champ absent ou vide ; `401` `Invalid email or password.`
+Erreurs :
+
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 400 | E-mail ou mot de passe manquant/vide | `{"message":"..."}` |
+| 401 | Identifiants incorrects | `{"message":"Invalid email or password."}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error."}` |
 
 ### `GET /api/auth/me`
 
-Headers : `Authorization: Bearer <token>`
+Description : retourne le profil correspondant au token.
 
-Depuis le Lab 9, `?token=<token>` n'est plus accepte.
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
 
-Les autres services verifient ce JWT sans appeler Auth, avec la cle publique et
-[`jwt_guard.py`](../services/auth/jwt_guard.py) : `iss` = `auth-service`, `aud` = `msoa-api`,
-`sub` = id utilisateur, `role` = `CUSTOMER` ou `ADMIN`.
+Headers : `Authorization: Bearer <token>` obligatoire. Depuis le Lab 9,
+`?token=<token>` n'est plus accepte. Aucun request body.
 
-Success `200` : objet User.
+Succes : `200 OK`, body de type **User**.
 
-Erreur `401` : token absent, invalide ou expire.
+Erreurs :
+
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 401 | Token absent | `{"message":"Missing or invalid token."}` |
+| 401 | Signature, emetteur, audience ou date incorrects | `{"message":"Invalid or expired token."}` |
+| 401 | Token bien signe, mais session fermee | `{"message":"Session expired or invalid token."}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error."}` |
 
 ### `POST /api/auth/logout`
 
-Headers : `Authorization: Bearer <token>`
+Description : ferme la session. L'operation est idempotente. `/me` refuse ensuite ce
+token; les autres services l'acceptent jusqu'a son expiration.
 
-Success `200` :
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
+
+Headers : `Authorization: Bearer <token>`. Depuis le Lab 9,
+`?token=<token>` n'est plus accepte. Aucun request body.
+
+Succes : `200 OK`.
 
 ```json
 {"success":true}
 ```
 
-Cette operation est idempotente.
+Erreurs : aucune erreur metier attendue; les erreurs inattendues utilisent
+`500 {"message":"Internal server error."}`.
+
+### `GET /api/auth/users` (Lab 9)
+
+Description : liste les comptes. Reserve au role `ADMIN`.
+
+Headers : `Authorization: Bearer <token>` obligatoire. Aucun body.
+Succes : `200 OK`, tableau de **User**. Erreurs : `401`, `403`, `500`.
+
+### `POST /api/auth/oauth/token` (Lab 9)
+
+Description : donne un token a un systeme externe (OAuth 2.0, Client Credentials).
+
+Headers : `Content-Type: application/x-www-form-urlencoded` et `Authorization: Basic ...`
+(`client_id:client_secret`; ces deux valeurs peuvent aussi etre dans le formulaire).
+
+Request body : `grant_type=client_credentials` et `scope` (facultatif; par defaut, tous
+les scopes du client).
+
+Succes : `200 OK`.
+
+```json
+{"access_token":"<JWT>","token_type":"Bearer","expires_in":900,"scope":"inventory:read"}
+```
+
+Erreurs, sous la forme `{"error":"...","message":"..."}` : `400`
+`unsupported_grant_type` ou `invalid_scope`; `401` `invalid_client`.
+
+### Health check Auth
+
+`GET /` retourne `200 OK` et `{"service":"Auth Service","status":"UP","port":8081}`.
 
 ## 2. Catalog Service
 
 - Responsable : Salma
 - URL de base : `http://localhost:8082`
-- Contrat detaille : [Catalog API_CONTRACT.md](../services/catalog/API_CONTRACT.md)
+- Format : JSON UTF-8
+- Documentation interactive : `http://localhost:8082/docs`
+- Contrat source : [services/catalog/API_CONTRACT.md](../services/catalog/API_CONTRACT.md)
 
-### Contrat legacy v1
+Les operations de lecture n'ont ni request body ni parametre query. Aucun token n'est
+requis. Headers : `Accept: application/json` recommande; pas de `Content-Type`
+necessaire pour un GET sans corps.
 
-| Methode | Endpoint | Success |
-|---|---|---|
-| GET | `/products` | 200 |
-| GET | `/products/{productId}` | 200 |
-| GET | `/api/v1/products` | 200 |
-| GET | `/api/v1/products/{productId}` | 200 |
+### Schema Product v1
 
-Headers : `Accept: application/json` recommande.
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `id` | integer | oui | Identifiant du produit |
+| `name` | string | oui | Nom du produit |
+| `category` | string | oui | Categorie |
+| `price` | number | oui | Prix numerique en MAD |
+| `image` | string | oui | URL ou chemin d'image |
+| `description` | string | oui | Description |
 
-Response produit v1 :
+### `GET /products` et `GET /api/v1/products`
+
+Description : retourne la liste des produits (contrat v1 retrocompatible).
+
+| Operation | Methode | Endpoint | Succes |
+|---|---|---|---|
+| Lister les produits | GET | `/products` | `200 OK` |
+| Lister les produits v1 | GET | `/api/v1/products` | `200 OK` |
+
+Succes : tableau JSON de **Product v1**, vide si aucun produit.
+
+### `GET /products/{product_id}` et `GET /api/v1/products/{product_id}`
+
+Description : retourne un produit par identifiant.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `product_id` | path | integer | oui | Identifiant du produit |
+
+| Operation | Methode | Endpoint | Succes |
+|---|---|---|---|
+| Lire un produit legacy | GET | `/products/{product_id}` | `200 OK` |
+| Lire un produit v1 | GET | `/api/v1/products/{product_id}` | `200 OK` |
+
+Succes : un objet **Product v1**.
+
+### Schema Product v2
+
+Les champs hors prix sont identiques au schema v1. `price` devient un objet :
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `price.amount` | number | oui | Montant |
+| `price.currency` | string | oui | Code de devise; valeur actuelle `MAD` |
+
+### `GET /api/v2/products`
+
+Description : retourne la liste currency-aware.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | - | - | - | - |
+
+Headers : `Accept: application/json` recommande. Aucun body.
+Succes : `200 OK`, tableau JSON de Product v2.
+
+### `GET /api/v2/products/{product_id}`
+
+Description : retourne un produit v2 par identifiant.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `product_id` | path | integer | oui | Identifiant du produit |
+
+Headers : `Accept: application/json` recommande. Aucun body.
+Succes : `200 OK`, objet **Product v2**.
+
+Exemple v1 :
 
 ```json
-{
-  "id":1,
-  "name":"Lenovo ThinkPad E14",
-  "category":"Laptops",
-  "price":8499,
-  "image":"",
-  "description":"Reliable 14-inch business laptop"
-}
+{"id":1,"name":"Lenovo ThinkPad E14","category":"Laptops","price":8499,"image":"","description":"Reliable 14-inch business laptop"}
 ```
 
-`price` est un nombre.
-
-### Contrat currency-aware v2
-
-| Methode | Endpoint | Success |
-|---|---|---|
-| GET | `/api/v2/products` | 200 |
-| GET | `/api/v2/products/{productId}` | 200 |
-
-Response produit v2 :
+Exemple v2 :
 
 ```json
-{
-  "id":1,
-  "name":"Lenovo ThinkPad E14",
-  "category":"Laptops",
-  "price":{"amount":8499,"currency":"MAD"},
-  "image":"",
-  "description":"Reliable 14-inch business laptop"
-}
+{"id":1,"name":"Lenovo ThinkPad E14","category":"Laptops","price":{"amount":8499,"currency":"MAD"},"image":"","description":"Reliable 14-inch business laptop"}
 ```
 
-Errors : `404 {"detail":"Product not found"}` ; `422` parametre invalide.
+Erreurs Catalog :
+
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 404 | Produit inexistant | `{"detail":"Product not found"}` |
+| 422 | Identifiant path absent ou non entier | `{"detail":[{"loc":[...],"msg":"...","type":"..."}]}` |
+| 500 | Erreur inattendue (ex. base indisponible) | Reponse d'erreur FastAPI, generalement `{"detail":"Internal Server Error"}` |
+
+### Evolution de contrat Catalog
+
+`/products` et `/api/v1/products` conservent `price` comme nombre. `/api/v2/products`
+utilise `price.amount` et `price.currency`. Cette version separee evite de casser les
+clients qui font des calculs directement avec `price`.
 
 ## 3. Inventory Service
 
 - Responsable : Amal
 - URL de base : `http://localhost:8083`
-- Contrat detaille : [Inventory API_CONTRACT.md](../services/inventory/API_CONTRACT.md)
+- Format : JSON UTF-8
+- Documentation interactive : `http://localhost:8083/docs`
+- Contrat source : [services/inventory/API_CONTRACT.md](../services/inventory/API_CONTRACT.md)
+
+Headers : pour les POST, `Content-Type: application/json`; `Accept: application/json`
+recommande.
+
+Acces depuis le Lab 9 :
+
+| Operation | Acces |
+|---|---|
+| `GET /api/inventory/{productId}`, `POST /api/inventory/check` | Public |
+| `GET /api/inventory` | `ADMIN` ou scope `inventory:read` |
+| `PUT /api/inventory/{productId}` | `ADMIN` ou scope `inventory:update` |
+| `POST /api/inventory/reserve`, `POST /api/inventory/release` | `ADMIN` |
+
+Orders reserve et libere le stock en gRPC (port 50051), avec son certificat (mTLS).
+Operations protegees : `401`, `403`, ou `503` si la cle publique d'Auth manque.
+
+### Schema InventoryItem
+
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `productId` | integer | oui | Strictement superieur a 0 |
+| `quantity` | integer | oui | Strictement superieur a 0 |
 
 ### `GET /api/inventory/{productId}`
 
-Success `200` :
+Description : retourne le stock courant d'un produit.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `productId` | path | integer | oui | Doit etre > 0 |
+
+Headers : `Accept: application/json` recommande. Aucun body.
+Succes : `200 OK`.
 
 ```json
 {"productId":1,"stock":12}
 ```
 
-Errors : `400 Invalid product ID` ; `404 Product not found`.
+| Champ reponse | Type |
+|---|---|
+| `productId` | integer |
+| `stock` | integer >= 0 |
 
-### `POST /api/inventory/check`
+Erreurs :
 
-Request :
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 400 | ID inferieur ou egal a zero | `{"detail":"Invalid product ID"}` |
+| 404 | Produit sans entree de stock | `{"detail":"Product not found"}` |
+| 422 | ID path non entier | `{"detail":[{"loc":[...],"msg":"...","type":"..."}]}` |
+| 500 | Erreur interne | `{"detail":"Internal inventory error"}` |
+
+### `GET /api/inventory` (Lab 9)
+
+Description : retourne le stock de tous les produits.
+Succes : `200 OK`, tableau de `{"productId":1,"stock":12}`.
+
+### `PUT /api/inventory/{productId}` (Lab 9)
+
+Description : fixe le stock d'un produit. Request body : `{"quantity":10}`.
+Succes : `200 OK`, `{"productId":1,"stock":10}`. Erreurs : `404` produit absent; `422`.
+
+### Corps commun des operations de stock
+
+Utilise par `check`, `reserve` et `release`.
 
 ```json
 {"items":[{"productId":1,"quantity":2},{"productId":2,"quantity":1}]}
 ```
 
-Success `200` :
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `items` | array de InventoryItem | oui | Au moins un element |
+| `items[].productId` | integer | oui | Strictement positif |
+| `items[].quantity` | integer | oui | Strictement positif |
+
+Des lignes dupliquees de meme `productId` sont additionnees par le service.
+
+### `POST /api/inventory/check`
+
+Description : verifie la disponibilite de toutes les quantites sans modifier le stock.
+Parametres URL : aucun. Headers : `Content-Type: application/json`.
+
+Succes : `200 OK`.
+
+| Champ reponse | Type | Signification |
+|---|---|---|
+| `available` | boolean | `true` si tout est disponible, sinon `false` |
 
 ```json
 {"available":true}
 ```
 
-Les champs `productId` et `quantity` sont des integers strictement positifs.
+Erreur : `422` si le corps est absent/invalide, structure FastAPI
+`{"detail":[{"loc":[...],"msg":"...","type":"..."}]}`; `500` si erreur interne,
+`{"detail":"Internal inventory error"}`.
 
 ### `POST /api/inventory/reserve`
 
-Request identique a `/check`.
+Description : reserve atomiquement tous les articles; si une ligne est indisponible,
+aucune quantite n'est modifiee. Parametres URL : aucun. Header requis :
+`Content-Type: application/json`.
 
-Success `200` :
+Succes : `200 OK`, `{"success":true}` (`success`: boolean).
 
-```json
-{"success":true}
-```
+Erreurs :
 
-La reservation est atomique : tout est reserve ou rien ne l'est.
-Errors : `409 Insufficient stock for product {id}` ; `422` validation ;
-`500 Internal inventory error`.
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 409 | Produit absent ou stock insuffisant | `{"detail":"Insufficient stock for product {productId}"}` |
+| 422 | Corps invalide | `{"detail":[{"loc":[...],"msg":"...","type":"..."}]}` |
+| 500 | Erreur interne | `{"detail":"Internal inventory error"}` |
 
 ### `POST /api/inventory/release`
 
-Request identique a `/check`.
+Description : ajoute de nouveau au stock les quantites fournies, notamment lors d'une
+annulation de commande autorisee. Parametres URL : aucun. Header requis :
+`Content-Type: application/json`.
 
-Success `200` :
+Succes : `200 OK`, `{"success":true}`.
 
-```json
-{"success":true}
-```
+Erreurs :
 
-Errors : `404 Product {id} not found` ; `422` validation ; `500 Internal inventory error`.
+| HTTP | Message / condition | Structure de reponse |
+|---|---|---|
+| 404 | Produit sans entree de stock | `{"detail":"Product {productId} not found"}` |
+| 422 | Corps invalide | `{"detail":[{"loc":[...],"msg":"...","type":"..."}]}` |
+| 500 | Erreur interne | `{"detail":"Internal inventory error"}` |
+
+### Health check Inventory
+
+`GET /` sans parametre ni body retourne `200 OK` :
+`{"message":"Inventory Microservice is running","service":"Inventory","port":8083}`.
 
 ## 4. Orders Service
 
 - Responsable : Douae
 - URL de base : `http://localhost:8084`
-- Contrat detaille : [Orders API_CONTRACT.md](../services/orders/API_CONTRACT.md)
+- Format : JSON UTF-8
+- Documentation interactive : `http://localhost:8084/docs`
+- Contrat source : [services/orders/API_CONTRACT.md](../services/orders/API_CONTRACT.md)
 
-Structure d'erreur commune :
+Les erreurs de toutes les operations Orders ont la forme
+`{"message":"Description de l'erreur"}`. Request body sur POST/PATCH :
+`Content-Type: application/json`.
 
-```json
-{"message":"Description lisible"}
-```
+Acces depuis le Lab 9 : `Authorization: Bearer <token>` obligatoire sur `/api/orders`.
+
+- `CUSTOMER` : seulement ses propres commandes (`userId` = `sub` du token). `ADMIN` : toutes.
+- `PATCH .../status` : `ADMIN`, ou un service avec son certificat sur `https://orders:8444`
+  (Payments : `PAID`; Shipping : `SHIPPED` et `DELIVERED`).
+- `401` token absent, invalide ou expire; `403` permission insuffisante.
+
+### Schema Order
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `id` | string | oui | UUID de commande |
+| `userId` | string | oui | Identifiant du client |
+| `customer` | object | oui | Coordonnees client |
+| `customer.name` | string | oui | Nom, non vide, maximum 160 caracteres |
+| `customer.address` | string | oui | Adresse, non vide, maximum 500 caracteres |
+| `customer.city` | string | oui | Ville, non vide, maximum 160 caracteres |
+| `items` | array | oui | Au moins une ligne |
+| `items[].productId` | integer | oui | ID produit > 0 |
+| `items[].name` | string | oui | Nom relu depuis Catalog |
+| `items[].price` | number | oui | Prix unitaire relu depuis Catalog |
+| `items[].quantity` | integer | oui | De 1 a 10000 |
+| `total` | number | oui | Total calcule cote serveur, arrondi a 2 decimales |
+| `status` | string | oui | Voir enum OrderStatus |
+| `createdAt` | string | oui | Date ISO-8601 UTC |
+
+Etats : `PENDING_PAYMENT`, `PAID`, `SHIPPED`, `DELIVERED`, `CANCELLED`.
+`customer.email`, lorsqu'il est fourni a la creation, est un string optionnel
+(maximum 320 caracteres); il n'est pas inclus dans la representation de commande actuelle.
 
 ### `GET /api/orders?userId={id}`
 
-Parametre requis : `userId` string non vide.
+Description : liste les commandes d'un utilisateur par ordre chronologique decroissant.
 
-Success `200` : tableau d'objets Order.
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `userId` | query | string | oui | Minimum 1 caractere; le service retire les espaces avant la recherche |
 
-### `GET /api/orders/{orderId}`
+Headers : `Accept: application/json` recommande. Aucun body.
+Succes : `200 OK`, tableau de **Order** (vide si aucune commande).
+Erreur : `400` si `userId` absent/vide, `{"message":"Validation error ... "}`.
 
-Success `200` :
+### `GET /api/orders/{order_id}`
 
-```json
-{
-  "id":"order-uuid",
-  "userId":"user-1",
-  "customer":{"name":"Demo Customer","address":"123 Main Street","city":"Casablanca"},
-  "items":[{"productId":1,"name":"Lenovo ThinkPad E14","price":8499,"quantity":2}],
-  "total":16998,
-  "status":"PENDING_PAYMENT",
-  "createdAt":"2026-11-18T12:00:00.000Z"
-}
-```
+Description : retourne une commande et ses lignes.
 
-Error `404` : `Order not found.`
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `order_id` | path | string | oui | Identifiant genere par Orders (format UUID); aucune validation de format dans le path |
+
+Headers : `Accept: application/json` recommande. Aucun body.
+Succes : `200 OK`, objet **Order**.
+Erreur : `404 Not Found`, `{"message":"Order not found."}`.
 
 ### `POST /api/orders`
 
-Request :
+Description : cree une commande, relit les produits et prix chez Catalog, reserve
+le stock chez Inventory, puis persiste la commande.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `userId` | string | oui | 1 a 200 caracteres |
+| `customer` | object | oui | Contient les champs ci-dessous |
+| `customer.name` | string | oui | Non vide, maximum 160 |
+| `customer.address` | string | oui | Non vide, maximum 500 |
+| `customer.city` | string | oui | Non vide, maximum 160 |
+| `customer.email` | string | non | Maximum 320 |
+| `items` | array | oui | 1 a 100 elements |
+| `items[].productId` | integer strict | oui | > 0 |
+| `items[].quantity` | integer strict | oui | 1 a 10000 |
+
+Les champs client `price`, `name` de produit et `total` ne font pas partie de la
+requete; leurs valeurs sont calculees/chargees par le backend.
 
 ```json
 {
@@ -252,175 +579,326 @@ Request :
 }
 ```
 
-Success `201` : objet Order complet.
+Succes : `201 Created`, body de type **Order**, initialement `PENDING_PAYMENT`.
 
-Le service relit les prix chez Catalog et reserve chez Inventory.
-Le navigateur ne fournit jamais le prix ou le total.
+Erreurs :
 
-Errors : `400` validation ; `404` produit absent ; `409` stock insuffisant ;
-`502` reponse upstream invalide ; `503` service indisponible ; `504` timeout.
+| HTTP | Condition | Structure de reponse |
+|---|---|---|
+| 400 | Corps invalide ou quantite cumulee > 10000 | `{"message":"Validation error ..."}` |
+| 404 | Product ID absent du Catalog | `{"message":"Product {id} was not found in the catalog."}` |
+| 409 | Stock insuffisant | `{"message":"..."}` |
+| 502 | Catalog/Inventory renvoie erreur inattendue ou donnees invalides | `{"message":"..."}` |
+| 503 | Catalog ou Inventory inaccessible | `{"message":"... service is unavailable."}` |
+| 504 | Catalog ou Inventory timeout | `{"message":"... service timed out."}` |
+| 500 | Echec de persistance ou compensation | `{"message":"..."}` |
 
-### `PATCH /api/orders/{orderId}/status`
+### `PATCH /api/orders/{order_id}/status`
 
-Request :
+Description : change le statut si la transition est autorisee.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `order_id` | path | string | oui | Identifiant genere par Orders (format UUID); aucune validation de format dans le path |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Valeurs |
+|---|---|---|---|
+| `status` | string enum | oui | `PENDING_PAYMENT`, `PAID`, `SHIPPED`, `DELIVERED`, `CANCELLED` |
 
 ```json
 {"status":"PAID"}
 ```
 
 Transitions : `PENDING_PAYMENT -> PAID -> SHIPPED -> DELIVERED`.
+`CANCELLED` declenche le workflow de cancellation.
 
-Errors : `404` commande absente ; `409` transition invalide.
+Succes : `200 OK`, body **Order**. Renvoyer le statut courant est idempotent.
+Erreurs : `400` statut invalide, `404` commande absente,
+`409` transition interdite ou annulation non permise, toutes sous
+`{"message":"..."}`.
 
-### `POST /api/orders/{orderId}/cancel`
+### `POST /api/orders/{order_id}/cancel`
 
-Annule `PENDING_PAYMENT` ou `PAID`, puis libere Inventory.
+Description : annule une commande non expediee, libere ses stocks, puis demande son
+remboursement a Payments.
 
-Success `200` : objet Order avec `"status":"CANCELLED"`.
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `order_id` | path | string | oui | UUID de commande |
 
-Errors : `404` commande absente ; `409` commande deja expediee/livree ;
-`503` Inventory indisponible ; `500` echec de compensation.
+Headers : `Accept: application/json` recommande. Aucun body.
+Succes : `200 OK`, objet **Order** avec `status: "CANCELLED"`.
+
+Erreurs : `404` commande absente; `409` si son statut n'est pas
+`PENDING_PAYMENT` ou `PAID`; `503` Inventory indisponible; `504` Inventory timeout;
+`502` Inventory renvoie une erreur; `500` compensation impossible.
+Format de chaque erreur : `{"message":"..."}`.
+
+### Health checks Orders
+
+`GET /` retourne `200 OK` avec service, statut et port.
+`GET /health` retourne `200 OK`, `{"status":"UP"}`.
 
 ## 5. Payments Service
 
 - Responsable : Taha
 - URL de base : `http://localhost:8085`
-- Contrat detaille : [Payments API_CONTRACT.md](../services/payments/API_CONTRACT.md)
+- Format : JSON UTF-8
+- Documentation interactive : `http://localhost:8085/docs`
+- Contrat source : [services/payments/API_CONTRACT.md](../services/payments/API_CONTRACT.md)
 
-Structure d'erreur commune :
+Les erreurs ont le format `{"message":"..."}`. Aucune operation ne requiert actuellement
+un token. Header `Content-Type: application/json` requis pour POST; `Accept:
+application/json` recommande pour les GET.
 
-```json
-{"message":"Description lisible"}
-```
+### Schema Payment
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `id` | string | oui | Identifiant payment-... |
+| `orderId` | string | oui | Identifiant de commande |
+| `amount` | number | oui | Total lu dans Orders |
+| `method` | string | oui | Methode transmise, ex. `CARD` ou `CASH` |
+| `status` | string | oui | `PENDING`, `SUCCESS`, `FAILED` ou `REFUNDED` |
+| `createdAt` | string | oui | Date ISO-8601 UTC |
 
 ### `GET /api/payments`
 
-Success `200` : tableau de Payment.
+Description : liste tous les paiements.
 
-### `GET /api/payments/order/{orderId}`
+Parametres : aucun. Aucun body. Headers : `Accept: application/json` recommande.
+Succes : `200 OK`, tableau de **Payment** (vide si aucun paiement).
+Erreurs : `500` erreur inattendue, `{"message":"Internal server error"}`.
 
-Success `200` :
+### `GET /api/payments/order/{order_id}`
 
-```json
-{
-  "id":"payment-uuid",
-  "orderId":"order-uuid",
-  "amount":16998,
-  "method":"CARD",
-  "status":"SUCCESS",
-  "createdAt":"2026-11-18T12:00:00.000Z"
-}
-```
+Description : cherche le paiement lie a une commande.
 
-Error `404` : `No payment found for order {orderId}`.
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `order_id` | path | string | oui | Identifiant de commande; aucune validation de format dans le path |
+
+Succes : `200 OK`, objet **Payment**.
+
+Erreurs :
+
+| HTTP | Condition | Structure de reponse |
+|---|---|---|
+| 404 | Pas de paiement pour cette commande | `{"message":"No payment found for order {orderId}"}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error"}` |
 
 ### `POST /api/payments`
 
-Request :
+Description : simule un paiement d'une commande en attente et demande a Orders de
+passer la commande a `PAID`.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `orderId` | string | oui | Non vide |
+| `method` | string | oui | Non vide; ex. `CARD`, `CASH` |
 
 ```json
 {"orderId":"order-uuid","method":"CARD"}
 ```
 
-| Champ | Type | Obligatoire |
+Succes : `201 Created`, objet **Payment** avec `status: "SUCCESS"`.
+
+Erreurs :
+
+| HTTP | Condition | Structure de reponse |
 |---|---|---|
-| orderId | string | oui |
-| method | string | oui |
-
-Success `201` : Payment avec `"status":"SUCCESS"`.
-
-Le service relit la commande chez Orders, accepte seulement `PENDING_PAYMENT`,
-puis demande le passage au statut `PAID`.
-
-Errors : `400` champ requis ; `404` commande absente ; `409` deja payee ou en double ;
-`502` reponse Orders invalide ; `503` Orders indisponible ; `500` erreur interne.
+| 400 | Champ manquant ou vide / validation invalide | `{"message":"..."}` |
+| 404 | Commande inexistante | `{"message":"Order {orderId} not found"}` |
+| 409 | Commande pas `PENDING_PAYMENT` ou paiement deja existant | `{"message":"..."}` |
+| 502 | Orders repond de facon inattendue ou ne peut pas marquer `PAID` | `{"message":"..."}` |
+| 503 | Orders inaccessible; paiement non enregistre/annule | `{"message":"..."}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error"}` |
 
 ### `POST /api/payments/order/{orderId}/refund` (Lab 8)
 
-Rembourse le paiement d'une commande `CANCELLED`. Aucun corps. Idempotent.
+Description : rembourse le paiement d'une commande `CANCELLED`. Aucun corps. Idempotent.
 
-Success `200` : Payment avec `"status":"REFUNDED"`.
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `orderId` | path | string | oui | Identifiant de commande |
 
-Errors : `404` aucun paiement ; `409` commande non annulee ou paiement `PENDING` ;
-`503` Orders ou base indisponible.
+Succes : `200 OK`, objet **Payment** avec `"status":"REFUNDED"`.
+
+| HTTP | Condition | Structure de reponse |
+|---|---|---|
+| 404 | Aucun paiement | `{"message":"..."}` |
+| 409 | Commande non annulee ou paiement `PENDING` | `{"message":"..."}` |
+| 503 | Orders ou base indisponible | `{"message":"..."}` |
+
+### Health check Payments
+
+`GET /health` retourne `200 OK`, `{"status":"UP"}`.
 
 ## 6. Shipping Service
 
 - Responsable : Imane
 - URL de base : `http://localhost:8086`
-- Contrat detaille : [Shipping API_CONTRACT.md](../services/shipping/API_CONTRACT.md)
+- Format : JSON UTF-8
+- Documentation interactive : `http://localhost:8086/docs`
+- Contrat source : [services/shipping/API_CONTRACT.md](../services/shipping/API_CONTRACT.md)
 
-Structure d'erreur commune :
+Les erreurs ont le format `{"message":"..."}`. Aucun token n'est valide par Shipping.
+Header `Content-Type: application/json` requis pour POST/PATCH; `Accept:
+application/json` recommande pour les GET.
 
-```json
-{"message":"Description lisible"}
-```
+### Schemas Shipment
+
+**ShipmentAddress :**
+
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `name` | string | oui | Non vide |
+| `address` | string | oui | Non vide |
+| `city` | string | oui | Non vide |
+
+**Shipment :**
+
+| Champ | Type | Obligatoire | Description |
+|---|---|---|---|
+| `id` | string | oui | Identifiant shipment-... |
+| `orderId` | string | oui | Identifiant de commande |
+| `address` | ShipmentAddress | oui | Adresse de livraison |
+| `trackingNumber` | string | oui | Numero de suivi `MSOA-XXXXXX` |
+| `status` | string | oui | Etat d'expedition |
+| `createdAt` | string | oui | Date ISO-8601 UTC |
+| `updatedAt` | string | oui | Date ISO-8601 UTC |
+
+Etats : `PREPARING`, `SHIPPED`, `IN_TRANSIT`, `DELIVERED`.
 
 ### `GET /api/shipments`
 
-Success `200` : tableau de Shipment.
+Description : liste toutes les expeditions.
 
-### `GET /api/shipments/order/{orderId}`
+Parametres : aucun. Aucun body. Headers : `Accept: application/json` recommande.
+Succes : `200 OK`, tableau de **Shipment**.
+Erreur : `500`, `{"message":"Internal server error"}`.
 
-Success `200` :
+### `GET /api/shipments/order/{order_id}`
 
-```json
-{
-  "id":"shipment-uuid",
-  "orderId":"order-uuid",
-  "address":{"name":"Demo Customer","address":"123 Main Street","city":"Casablanca"},
-  "trackingNumber":"TRACK-...",
-  "status":"PREPARING",
-  "createdAt":"2026-11-18T12:00:00.000Z",
-  "updatedAt":"2026-11-18T12:00:00.000Z"
-}
-```
+Description : cherche l'expedition associee a une commande.
 
-Error `404` : `No shipment found for order {orderId}`.
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `order_id` | path | string | oui | Identifiant de commande; aucune validation de format dans le path |
+
+Succes : `200 OK`, objet **Shipment**.
+Erreurs : `404` si aucune expedition (`{"message":"No shipment found for order {orderId}"}`);
+`500` erreur inattendue (`{"message":"Internal server error"}`).
 
 ### `POST /api/shipments`
 
-Request :
+Description : cree une expedition si la commande existe et est `PAID`.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| Aucun | URL | - | - | - |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `orderId` | string | oui | Non vide |
+| `address` | object | oui | Objet ShipmentAddress |
+| `address.name` | string | oui | Non vide |
+| `address.address` | string | oui | Non vide |
+| `address.city` | string | oui | Non vide |
 
 ```json
-{
-  "orderId":"order-uuid",
-  "address":{"name":"Demo Customer","address":"123 Main Street","city":"Casablanca"}
-}
+{"orderId":"order-uuid","address":{"name":"Demo Customer","address":"123 Main Street","city":"Casablanca"}}
 ```
 
-Success `201` : Shipment avec `"status":"PREPARING"`.
+Succes : `201 Created`, objet **Shipment**, statut initial `PREPARING`.
 
-La commande doit exister au statut `PAID`. Une expedition duplicate retourne `409`.
+Erreurs :
 
-### `PATCH /api/shipments/{shipmentId}/status`
+| HTTP | Condition | Structure de reponse |
+|---|---|---|
+| 400 | Champ manquant ou vide / validation invalide | `{"message":"..."}` |
+| 404 | Commande absente | `{"message":"Order {orderId} not found"}` |
+| 409 | Commande pas `PAID` ou expedition deja existante | `{"message":"..."}` |
+| 502 | Reponse Orders inattendue | `{"message":"Unexpected response from Orders service"}` |
+| 503 | Orders inaccessible | `{"message":"Orders service is unavailable"}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error"}` |
 
-Request :
+### `PATCH /api/shipments/{shipment_id}/status`
+
+Description : avance l'expedition d'une seule etape et maintient le statut Order coherent.
+
+| Parametre | Emplacement | Type | Obligatoire | Format |
+|---|---|---|---|---|
+| `shipment_id` | path | string | oui | Identifiant shipment-...; aucune validation de format dans le path |
+
+Headers : `Content-Type: application/json`.
+
+Request body :
+
+| Champ | Type | Obligatoire | Format |
+|---|---|---|---|
+| `status` | string | oui | Prochain statut autorise |
+
+Transitions autorisees : `PREPARING -> SHIPPED -> IN_TRANSIT -> DELIVERED`.
+Les valeurs sont sensibles a la casse. Les statuts Order sont synchronises pour
+`SHIPPED` et `DELIVERED`.
 
 ```json
 {"status":"SHIPPED"}
 ```
 
-Transitions : `PREPARING -> SHIPPED -> IN_TRANSIT -> DELIVERED`.
+Succes : `200 OK`, objet **Shipment** actualise.
 
-Errors : `400` champ requis ou statut invalide ; `404` expedition absente ;
-`409` transition ou statut de commande invalide ; `502` reponse invalide ;
-`503` Orders indisponible.
+Erreurs :
 
-## Evolution de l'API Catalog
+| HTTP | Condition | Structure de reponse |
+|---|---|---|
+| 400 | `status` manquant ou vide / body invalide | `{"message":"..."}` |
+| 404 | Shipment ou commande source absente | `{"message":"..."}` |
+| 409 | Mauvaise transition, commande annulee ou concurrence | `{"message":"..."}` |
+| 502 | Orders repond de facon inattendue ou refuse une transition non-metier | `{"message":"..."}` |
+| 503 | Orders inaccessible; statut shipment non change | `{"message":"..."}` |
+| 500 | Erreur inattendue | `{"message":"Internal server error"}` |
 
-Les clients anciens ne doivent pas recevoir une structure d'objet a la place du nombre
-numerique `price`. La strategie retenue est le versionnement explicite :
+### Health check Shipping
 
-- `/products` et `/api/v1/products` : `price` numerique
-- `/api/v2/products` : `price.amount` plus `price.currency`
+`GET /health` retourne `200 OK`, `{"status":"UP"}`.
 
-Approches ecartées :
+## Interactions entre services
 
-1. Remplacer directement `price` : casse les calculs frontend et Orders.
-2. Conserver seulement `price` plus `currency` : ambigu pour plusieurs devises.
-3. Modifier sans version : rend incompatible toute integratio déployée en retard.
+| Service appelant | Service appele | Operation | Donnees utilisees |
+|---|---|---|---|
+| Orders | Catalog | `GET /products/{product_id}` | Nom et prix de chaque produit |
+| Orders | Inventory | gRPC `ReserveStock` (mTLS) | `productId`, `quantity` |
+| Orders | Inventory | gRPC `ReleaseStock` (mTLS) | Quantites a restituer lors d'une annulation |
+| Orders | Payments | `POST /api/payments/order/{orderId}/refund` | Commande annulee |
+| Payments | Orders | `GET /api/orders/{order_id}` | Existence, statut et total de la commande |
+| Payments | Orders | `PATCH /api/orders/{order_id}/status` | Passage au statut `PAID` |
+| Shipping | Orders | `GET /api/orders/{order_id}` | Existence et statut de la commande |
+| Shipping | Orders | `PATCH /api/orders/{order_id}/status` | Synchronisation `SHIPPED` et `DELIVERED` |
 
-Orders accepte temporairement les deux formes chez Catalog. Le frontend reste v1 pendant
-sa migration vers v2. L'ancien contrat sera deprecie seulement apres inventaire des
-consommateurs et une periode de transition.
+Payments et Shipping appellent Orders en mTLS, sur le port 8444 (Lab 9).
+
+## Strategie d'evolution Catalog
+
+Changer `price` d'un nombre en objet sans version casserait les clients qui font
+`price * quantity`. Le contrat conserve donc le nombre dans `/products` et
+`/api/v1/products`, et expose la devise dans `/api/v2/products` sous
+`price.amount` et `price.currency`. Les consommateurs peuvent migrer separement;
+v1 ne doit etre retire qu'apres inventaire et migration de tous ses consommateurs.

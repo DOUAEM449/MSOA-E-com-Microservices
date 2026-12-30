@@ -46,6 +46,9 @@ def create_app(
             timeout=timeout if timeout is not None else config.UPSTREAM_TIMEOUT,
             transport=transport,
             follow_redirects=False,
+            # Lab 9: a new connection for each request. A Kubernetes Service chooses a Pod per
+            # connection: with reused ones, the Pods added by the HPA would receive nothing.
+            limits=httpx.Limits(max_keepalive_connections=0),
         )
 
         # Track background activity requests.

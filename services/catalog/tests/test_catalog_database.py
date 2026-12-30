@@ -1,18 +1,18 @@
-"""A fresh container has no catalog.db: the service must build it (Lab 6)."""
-
-import sqlite3
+"""An empty database gets the products once (Lab 6, PostgreSQL since Lab 8)."""
 
 import main
 
 
-def test_fresh_database_is_built_once(tmp_path, monkeypatch):
-    path = tmp_path / "db" / "catalog.db"
-    monkeypatch.setattr(main, "DATABASE_PATH", path)
+def test_fresh_database_is_built_once():
+    first = len(main.get_products())
+    main.initialize_database()  # restart or second replica: no duplicate, no error
+    assert first == len(main.get_products()) == 6
 
-    main.initialize_database()
-    first = sqlite3.connect(path).execute("SELECT COUNT(*) FROM products").fetchone()[0]
-    main.initialize_database()  # restart: no duplicate, no error
-    second = sqlite3.connect(path).execute("SELECT COUNT(*) FROM products").fetchone()[0]
 
-    assert first > 0
-    assert second == first
+def test_new_product_does_not_reuse_an_id():
+    with main.get_connection() as connection:
+        row = connection.execute(
+            "INSERT INTO products (name, category, price) VALUES ('x', 'y', 1) RETURNING id"
+        ).fetchone()
+        connection.rollback()
+    assert row["id"] > 6

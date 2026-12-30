@@ -1,7 +1,9 @@
 
 import os
-import sqlite3
 from pathlib import Path
+
+import psycopg
+from psycopg.rows import dict_row
 
 
 # =====================================
@@ -9,19 +11,12 @@ from pathlib import Path
 # =====================================
 
 BASE_DIR = Path(__file__).resolve().parent
-
-# Directory containing schema.sql and seed.sql
 DB_DIR = BASE_DIR / "db"
 
-# Database path:
-# - Local execution: services/inventory/db/inventory.db
-# - Docker execution: /data/inventory.db
-DB_PATH = Path(
-    os.getenv(
-        "INVENTORY_DB_PATH",
-        str(DB_DIR / "inventory.db")
-    )
-)
+DATABASE_URL = os.getenv("DATABASE_URL")
+
+SCHEMA_PATH = DB_DIR / "schema.postgres.sql"
+SEED_PATH = DB_DIR / "seed.postgres.sql"
 
 
 # =====================================
@@ -29,15 +24,15 @@ DB_PATH = Path(
 # =====================================
 
 def get_connection():
-    conn = sqlite3.connect(
-        str(DB_PATH),
-        timeout=10,
-        isolation_level=None
+    if not DATABASE_URL:
+        raise RuntimeError(
+            "DATABASE_URL environment variable is not configured"
+        )
+
+    return psycopg.connect(
+        DATABASE_URL,
+        row_factory=dict_row
     )
-
-    conn.row_factory = sqlite3.Row
-
-    return conn
 
 
 # =====================================
@@ -45,37 +40,23 @@ def get_connection():
 # =====================================
 
 def initialize_database():
-    # Create directories if they do not exist
-    DB_DIR.mkdir(parents=True, exist_ok=True)
-    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
-
-    conn = get_connection()
-
-    try:
-        # SQL initialization files remain inside db/
-        schema_path = DB_DIR / "schema.sql"
-        seed_path = DB_DIR / "seed.sql"
-
-        # Check required SQL files
-        if not schema_path.exists():
-            raise FileNotFoundError(
-                f"Database schema file not found: {schema_path}"
-            )
-
-        if not seed_path.exists():
-            raise FileNotFoundError(
-                f"Database seed file not found: {seed_path}"
-            )
-
-        # Create database tables
-        conn.executescript(
-            schema_path.read_text(encoding="utf-8")
+    if not SCHEMA_PATH.exists():
+        raise FileNotFoundError(
+            f"PostgreSQL schema file not found: {SCHEMA_PATH}"
         )
 
-        # Initialize stock only for missing products
-        conn.executescript(
-            seed_path.read_text(encoding="utf-8")
-        )
+    schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
 
-    finally:
-        conn.close()
+    with get_connection() as conn:
+        with conn.cursor() as cursor:
+            cursor.execute("SELECT pg_advisory_xact_lock(8083)")
+            cursor.execute(schema_sql)
+
+            cursor.execute("SELECT COUNT(*) AS total FROM stock")
+            result = cursor.fetchone()
+
+            if result["total"] == 0:
+                # First start: same initial stock as the SQLite version had.
+                cursor.execute(SEED_PATH.read_text(encoding="utf-8"))
+
+    print("PostgreSQL database initialized successfully.")

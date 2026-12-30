@@ -46,6 +46,9 @@ def create_app(
             timeout=timeout if timeout is not None else config.UPSTREAM_TIMEOUT,
             transport=transport,
             follow_redirects=False,
+            # Lab 9: a new connection for each request. A Kubernetes Service chooses a Pod per
+            # connection: with reused ones, the Pods added by the HPA would receive nothing.
+            limits=httpx.Limits(max_keepalive_connections=0),
         )
 
         # Track background activity requests.
@@ -122,6 +125,10 @@ def create_app(
                     "error": f"No route for {request.url.path}"
                 },
             )
+
+        # Lab 9: only the Gateway itself records activities, clients cannot invent them.
+        if service_name == "analytics-service" and request.method != "GET":
+            return JSONResponse(status_code=405, content={"error": "Method not allowed"}, headers={"Allow": "GET"})
 
         # 2. Resolve the current address through the Registry.
         base_url = discovery.resolve(

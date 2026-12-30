@@ -11,6 +11,8 @@ Orders exposes are unchanged.
 """
 import asyncio
 import logging
+import os
+from pathlib import Path
 from typing import Dict, List, Optional, Protocol
 
 import grpc
@@ -28,8 +30,8 @@ Items = List[Dict[str, int]]
 
 class InventoryGateway(Protocol):
     async def ensure_available(self, items: Items) -> None: ...
-    async def reserve(self, items: Items) -> None: ...
-    async def release(self, items: Items) -> None: ...
+    async def reserve(self, items: Items, order_id: str = "") -> None: ...
+    async def release(self, items: Items, order_id: str = "") -> None: ...
     async def close(self) -> None: ...
 
 
@@ -44,11 +46,11 @@ class RestInventoryGateway:
         # The atomic reservation already checks the stock.
         return None
 
-    async def reserve(self, items: Items) -> None:
-        await _reserve_inventory(self._client, self._base_url, items)
+    async def reserve(self, items: Items, order_id: str = "") -> None:
+        await _reserve_inventory(self._client, self._base_url, items, order_id)
 
-    async def release(self, items: Items) -> None:
-        await _release_inventory(self._client, self._base_url, items)
+    async def release(self, items: Items, order_id: str = "") -> None:
+        await _release_inventory(self._client, self._base_url, items, order_id)
 
     async def close(self) -> None:
         return None  # the shared httpx client is closed by the app
@@ -78,11 +80,22 @@ def _to_http_error(error: grpc.aio.AioRpcError, operation: str) -> HTTPException
     return HTTPException(status_code=502, detail="The inventory service returned an error.")
 
 
-def _stock_request(items: Items) -> inventory_pb2.StockRequest:
-    return inventory_pb2.StockRequest(items=[
+def _stock_request(items: Items, order_id: str = "") -> inventory_pb2.StockRequest:
+    return inventory_pb2.StockRequest(orderId=order_id, items=[
         inventory_pb2.StockItem(productId=str(item["productId"]), quantity=item["quantity"])
         for item in items
     ])
+
+
+def _open_channel(address: str) -> grpc.aio.Channel:
+    """Lab 9: mTLS when TLS_DIR is set. Inventory then accepts only the certificate of Orders."""
+    tls_dir = os.getenv("TLS_DIR")
+    if not tls_dir:
+        return grpc.aio.insecure_channel(address)
+    ca, key, certificate = (
+        (Path(tls_dir) / name).read_bytes() for name in ("ca.crt", "tls.key", "tls.crt")
+    )
+    return grpc.aio.secure_channel(address, grpc.ssl_channel_credentials(ca, key, certificate))
 
 
 class GrpcInventoryGateway:
@@ -92,7 +105,7 @@ class GrpcInventoryGateway:
                  channel: Optional[grpc.aio.Channel] = None):
         self.address = address
         self._timeout = timeout
-        self._channel = channel or grpc.aio.insecure_channel(address)
+        self._channel = channel or _open_channel(address)
         self._stub = inventory_pb2_grpc.InventoryServiceStub(self._channel)
 
     async def check_availability(self, product_id: int, quantity: int) -> inventory_pb2.AvailabilityResponse:
@@ -121,16 +134,16 @@ class GrpcInventoryGateway:
                     ),
                 )
 
-    async def reserve(self, items: Items) -> None:
+    async def reserve(self, items: Items, order_id: str = "") -> None:
         # Modifies stock: never retried automatically.
         try:
-            await self._stub.ReserveStock(_stock_request(items), timeout=self._timeout)
+            await self._stub.ReserveStock(_stock_request(items, order_id), timeout=self._timeout)
         except grpc.aio.AioRpcError as error:
             raise _to_http_error(error, "ReserveStock")
 
-    async def release(self, items: Items) -> None:
+    async def release(self, items: Items, order_id: str = "") -> None:
         try:
-            await self._stub.ReleaseStock(_stock_request(items), timeout=self._timeout)
+            await self._stub.ReleaseStock(_stock_request(items, order_id), timeout=self._timeout)
         except grpc.aio.AioRpcError as error:
             raise _to_http_error(error, "ReleaseStock")
 

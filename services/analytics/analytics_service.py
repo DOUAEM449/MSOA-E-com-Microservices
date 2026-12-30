@@ -1,4 +1,4 @@
-﻿import json
+﻿from datetime import timezone
 
 from database import get_db
 
@@ -6,8 +6,8 @@ from database import get_db
 def get_summary():
     with get_db() as conn:
         total = conn.execute(
-            "SELECT COUNT(*) FROM events"
-        ).fetchone()[0]
+            "SELECT COUNT(*) AS n FROM events"
+        ).fetchone()["n"]
 
         by_type = conn.execute("""
             SELECT event_type, COUNT(*) AS count
@@ -22,9 +22,10 @@ def get_summary():
         """).fetchall()
 
         orders_count = conn.execute("""
-            SELECT COUNT(DISTINCT order_id)
+            SELECT COUNT(DISTINCT order_id) AS n
             FROM events
-        """).fetchone()[0]
+            WHERE order_id <> ''
+        """).fetchone()["n"]
 
     return {
         "totalEvents": total,
@@ -43,15 +44,15 @@ def get_events(limit=100, offset=0, event_type=None):
         if event_type:
             rows = conn.execute("""
                 SELECT * FROM events
-                WHERE event_type = ?
+                WHERE event_type = %s
                 ORDER BY received_at DESC, event_id DESC
-                LIMIT ? OFFSET ?
+                LIMIT %s OFFSET %s
             """, (event_type, limit, offset)).fetchall()
         else:
             rows = conn.execute("""
                 SELECT * FROM events
                 ORDER BY received_at DESC, event_id DESC
-                LIMIT ? OFFSET ?
+                LIMIT %s OFFSET %s
             """, (limit, offset)).fetchall()
 
     return [{
@@ -60,6 +61,6 @@ def get_events(limit=100, offset=0, event_type=None):
         "source": row["source"],
         "occurredAt": row["occurred_at"],
         "orderId": row["order_id"],
-        "data": json.loads(row["event_data"]),
-        "receivedAt": row["received_at"]
+        "data": row["event_data"],
+        "receivedAt": row["received_at"].astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
     } for row in rows]

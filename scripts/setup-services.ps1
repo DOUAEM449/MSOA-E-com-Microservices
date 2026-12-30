@@ -10,12 +10,12 @@ if (Test-Path (Join-Path $repoRoot "services\analytics\requirements.txt")) {
 $services += "api-gateway"
 $requiredModules = @{
     auth = @("fastapi", "uvicorn", "pydantic", "bcrypt", "psycopg", "jwt", "cryptography", "python_multipart")
-    catalog = @("fastapi", "uvicorn", "pydantic")
+    catalog = @("fastapi", "uvicorn", "pydantic", "psycopg")
     inventory = @("fastapi", "uvicorn", "pydantic", "pytest", "httpx", "grpc", "grpc_tools")
-    orders = @("fastapi", "uvicorn", "httpx", "pydantic", "grpc", "grpc_tools", "confluent_kafka")
+    orders = @("fastapi", "uvicorn", "httpx", "pydantic", "grpc", "grpc_tools", "confluent_kafka", "psycopg", "psycopg_pool", "jwt")
     payments = @("fastapi", "uvicorn", "httpx", "pydantic", "pika", "confluent_kafka", "psycopg", "psycopg_pool", "jwt", "cryptography")
     shipping = @("fastapi", "uvicorn", "httpx", "pydantic", "pika", "confluent_kafka")
-    analytics = @("fastapi", "uvicorn", "pydantic", "confluent_kafka")
+    analytics = @("fastapi", "uvicorn", "pydantic", "confluent_kafka", "psycopg", "psycopg_pool", "jwt")
     "api-gateway" = @("fastapi", "uvicorn", "httpx", "user_agents")
 }
 

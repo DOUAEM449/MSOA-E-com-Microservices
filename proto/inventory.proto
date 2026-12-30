@@ -38,6 +38,8 @@ message StockItem {
 
 message StockRequest {
   repeated StockItem items = 1;
+  // Saga: makes reserve/release idempotent per order (empty = old behaviour).
+  string orderId = 2;
 }
 
 message StockResponse {

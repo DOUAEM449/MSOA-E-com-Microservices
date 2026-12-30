@@ -12,10 +12,12 @@ $services = [ordered]@{
     "payments-service"         = "http://127.0.0.1:8085"
     "shipping-service"         = "http://127.0.0.1:8086"
     "events-analytics-service" = "http://127.0.0.1:8087"
+    "dashboard-service" = "http://127.0.0.1:8088"
+    "analytics-service"        = "http://127.0.0.1:8087"   # HTTP activity (Lab 5 Problem 3)
 }
-if ($env:ANALYTICS_SERVICE_URL) {
-    $services["analytics-service"] = $env:ANALYTICS_SERVICE_URL
-}
+
+$headers = @{}
+if ($env:REGISTRY_TOKEN) { $headers["X-Registry-Token"] = $env:REGISTRY_TOKEN }
 
 $endpoint = "$($GatewayUrl.TrimEnd('/'))/registry/register"
 foreach ($service in $services.GetEnumerator()) {
@@ -26,5 +28,5 @@ foreach ($service in $services.GetEnumerator()) {
     }
 
     $body = @{ name = $service.Key; address = $address.TrimEnd('/') } | ConvertTo-Json -Compress
-    Invoke-RestMethod -Uri $endpoint -Method Post -ContentType "application/json" -Body $body
+    Invoke-RestMethod -Uri $endpoint -Method Post -Headers $headers -ContentType "application/json" -Body $body
 }

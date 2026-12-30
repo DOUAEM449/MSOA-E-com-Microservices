@@ -18,6 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import inventory_pb2  # noqa: E402
 import inventory_pb2_grpc  # noqa: E402
 from main import create_app  # noqa: E402
+from keys import ADMIN  # noqa: E402
 
 
 class FakeInventory(inventory_pb2_grpc.InventoryServiceServicer):
@@ -65,15 +66,15 @@ def _catalog(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404, json={"message": "Not found"})
 
 
-def _client(tmp_path, grpc_address):
+def _client(database_url, grpc_address):
     app = create_app(
-        database_path=tmp_path / "orders.db",
+        database_url=database_url,
         catalog_url="http://catalog.test",
         http_transport=httpx.MockTransport(_catalog),
         inventory_transport="grpc",
         inventory_grpc_address=grpc_address,
     )
-    return TestClient(app)
+    return TestClient(app, headers=ADMIN)
 
 
 def _order(quantity):
@@ -90,8 +91,8 @@ def _free_port():
         return s.getsockname()[1]
 
 
-def test_order_checks_and_reserves_over_grpc(tmp_path, inventory):
-    with _client(tmp_path, f"127.0.0.1:{inventory.port}") as client:
+def test_order_checks_and_reserves_over_grpc(database_url, inventory):
+    with _client(database_url, f"127.0.0.1:{inventory.port}") as client:
         r = client.post("/api/orders", json=_order(3))
         assert r.status_code == 201, r.text
         assert r.json()["total"] == 300.0
@@ -104,8 +105,8 @@ def test_order_checks_and_reserves_over_grpc(tmp_path, inventory):
         assert inventory.stock["3"] == 8
 
 
-def test_insufficient_stock_is_rejected_before_reserving(tmp_path, inventory):
-    with _client(tmp_path, f"127.0.0.1:{inventory.port}") as client:
+def test_insufficient_stock_is_rejected_before_reserving(database_url, inventory):
+    with _client(database_url, f"127.0.0.1:{inventory.port}") as client:
         r = client.post("/api/orders", json=_order(10))
         assert r.status_code == 409
         assert r.json() == {"message": "Insufficient stock for product 3: requested 10, available 8."}
@@ -113,9 +114,9 @@ def test_insufficient_stock_is_rejected_before_reserving(tmp_path, inventory):
         assert client.get("/api/orders", params={"userId": "user-1"}).json() == []
 
 
-def test_inventory_down_fails_cleanly_and_no_order(tmp_path):
+def test_inventory_down_fails_cleanly_and_no_order(database_url):
     # Depending on the OS the client sees UNAVAILABLE (503) or DEADLINE_EXCEEDED (504).
-    with _client(tmp_path, f"127.0.0.1:{_free_port()}") as client:
+    with _client(database_url, f"127.0.0.1:{_free_port()}") as client:
         r = client.post("/api/orders", json=_order(1))
         assert (r.status_code, r.json()) in [
             (503, {"message": "The inventory service is unavailable."}),

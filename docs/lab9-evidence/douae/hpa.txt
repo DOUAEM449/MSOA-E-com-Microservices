@@ -1,0 +1,165 @@
+=== normal: orders 8 + 4 through the gateway, gateway 4, analytics 4 requests/s
+-- 20 s
+analytics-service cpu: 2%/70% replicas 3
+api-gateway cpu: 1%/70% replicas 3
+orders-service cpu: 3%/70% replicas 3
+-- 40 s
+analytics-service cpu: 15%/70% replicas 2
+api-gateway cpu: 17%/70% replicas 3
+orders-service cpu: 19%/70% replicas 3
+-- 60 s
+analytics-service cpu: 17%/70% replicas 1
+api-gateway cpu: 15%/70% replicas 1
+orders-service cpu: 14%/70% replicas 1
+-- 81 s
+analytics-service cpu: 25%/70% replicas 1
+api-gateway cpu: 33%/70% replicas 1
+orders-service cpu: 25%/70% replicas 1
+-- 102 s
+analytics-service cpu: 69%/70% replicas 1
+api-gateway cpu: 98%/70% replicas 1
+orders-service cpu: 71%/70% replicas 1
+-- 122 s
+analytics-service cpu: 81%/70% replicas 1
+api-gateway cpu: 107%/70% replicas 2
+orders-service cpu: 101%/70% replicas 1
+-- 143 s
+analytics-service cpu: 69%/70% replicas 2
+api-gateway cpu: 81%/70% replicas 2
+orders-service cpu: 78%/70% replicas 2
+-- 164 s
+analytics-service cpu: 65%/70% replicas 2
+api-gateway cpu: 53%/70% replicas 2
+orders-service cpu: 81%/70% replicas 2
+-- 185 s
+analytics-service cpu: 35%/70% replicas 2
+api-gateway cpu: 48%/70% replicas 2
+orders-service cpu: 57%/70% replicas 2
+4 requests/s during 200 s: {200: 800}
+-- 206 s
+8 requests/s during 200 s: {200: 1600}
+4 requests/s during 200 s: {200: 800}
+analytics-service cpu: 27%/70% replicas 2
+api-gateway cpu: 28%/70% replicas 2
+orders-service cpu: 39%/70% replicas 2
+-- pods
+analytics-service-64879765f7-7xghw   54m    53Mi   
+analytics-service-64879765f7-87kcx   56m    52Mi   
+api-gateway-5787b8c8fb-2sdvq         53m    43Mi   
+api-gateway-5787b8c8fb-nfxcc         61m    41Mi   
+orders-service-5b55895c4d-gldww      81m    57Mi   
+orders-service-5b55895c4d-rr9cg      78m    59Mi   
+=== flash: orders 37 + 18 through the gateway, gateway 18, analytics 16 requests/s
+-- 20 s
+analytics-service cpu: 11%/70% replicas 2
+api-gateway cpu: 12%/70% replicas 2
+orders-service cpu: 8%/70% replicas 3
+-- 41 s
+analytics-service cpu: 49%/70% replicas 2
+api-gateway cpu: 37%/70% replicas 2
+orders-service cpu: 43%/70% replicas 3
+-- 62 s
+analytics-service cpu: 120%/70% replicas 5
+api-gateway cpu: 199%/70% replicas 6
+orders-service cpu: 84%/70% replicas 5
+-- 83 s
+analytics-service cpu: 92%/70% replicas 5
+api-gateway cpu: 155%/70% replicas 6
+orders-service cpu: 36%/70% replicas 5
+-- 105 s
+analytics-service cpu: 59%/70% replicas 5
+api-gateway cpu: 77%/70% replicas 6
+orders-service cpu: 28%/70% replicas 5
+-- 129 s
+analytics-service cpu: 46%/70% replicas 5
+api-gateway cpu: 50%/70% replicas 6
+orders-service cpu: 31%/70% replicas 5
+-- 151 s
+analytics-service cpu: 54%/70% replicas 5
+api-gateway cpu: 86%/70% replicas 6
+orders-service cpu: 42%/70% replicas 3
+-- 172 s
+analytics-service cpu: 98%/70% replicas 5
+api-gateway cpu: 48%/70% replicas 6
+orders-service cpu: 43%/70% replicas 2
+-- 193 s
+analytics-service cpu: 105%/70% replicas 5
+api-gateway cpu: 75%/70% replicas 6
+orders-service cpu: 111%/70% replicas 2
+-- 214 s
+analytics-service cpu: 76%/70% replicas 5
+api-gateway cpu: 77%/70% replicas 6
+orders-service cpu: 134%/70% replicas 4
+-- 236 s
+analytics-service cpu: 74%/70% replicas 5
+api-gateway cpu: 79%/70% replicas 6
+orders-service cpu: 113%/70% replicas 4
+-- 256 s
+analytics-service cpu: 81%/70% replicas 5
+api-gateway cpu: 79%/70% replicas 6
+orders-service cpu: 81%/70% replicas 4
+-- pods
+analytics-service-64879765f7-7xghw   159m    54Mi   
+analytics-service-64879765f7-87kcx   168m    53Mi   
+analytics-service-64879765f7-j2frc   169m    53Mi   
+analytics-service-64879765f7-kl52f   146m    53Mi   
+analytics-service-64879765f7-l4m2r   171m    52Mi   
+api-gateway-5787b8c8fb-2sdvq         179m    43Mi   
+api-gateway-5787b8c8fb-ltkqs         175m    43Mi   
+api-gateway-5787b8c8fb-m9dqb         148m    41Mi   
+api-gateway-5787b8c8fb-nfxcc         195m    42Mi   
+api-gateway-5787b8c8fb-tlc58         181m    43Mi   
+api-gateway-5787b8c8fb-vrln5         220m    41Mi   
+orders-service-5b55895c4d-7wnm2      188m    57Mi   
+orders-service-5b55895c4d-gldww      153m    58Mi   
+orders-service-5b55895c4d-rr9cg      160m    60Mi   
+orders-service-5b55895c4d-zp2nh      148m    57Mi   
+16 requests/s during 240 s: {200: 3840}
+18 requests/s during 240 s: {200: 4320}
+37 requests/s during 240 s: {200: 8880}
+=== after the load
+-- 30 s
+analytics-service cpu: 2%/70% replicas 3
+api-gateway cpu: 1%/70% replicas 6
+orders-service cpu: 40%/70% replicas 6
+-- 60 s
+analytics-service cpu: 3%/70% replicas 1
+api-gateway cpu: 1%/70% replicas 1
+orders-service cpu: 2%/70% replicas 6
+-- 90 s
+analytics-service cpu: 5%/70% replicas 1
+api-gateway cpu: 4%/70% replicas 1
+orders-service cpu: 5%/70% replicas 1
+-- 120 s
+analytics-service cpu: 2%/70% replicas 1
+api-gateway cpu: 1%/70% replicas 1
+orders-service cpu: 2%/70% replicas 1
+-- 150 s
+analytics-service cpu: 2%/70% replicas 1
+api-gateway cpu: 1%/70% replicas 1
+orders-service cpu: 1%/70% replicas 1
+-- 180 s
+analytics-service cpu: 2%/70% replicas 1
+api-gateway cpu: 2%/70% replicas 1
+orders-service cpu: 2%/70% replicas 1
+TIME                   HPA                 MESSAGE
+2026-12-30T15:49:16Z   api-gateway         New size: 5; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:52:34Z   api-gateway         New size: 2; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:52:49Z   orders-service      New size: 2; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:52:49Z   analytics-service   New size: 2; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:54:34Z   analytics-service   New size: 2; reason: All metrics below target
+2026-12-30T15:54:34Z   api-gateway         New size: 2; reason: All metrics below target
+2026-12-30T15:55:20Z   analytics-service   New size: 5; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:55:20Z   api-gateway         New size: 6; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:56:42Z   orders-service      New size: 3; reason: All metrics below target
+2026-12-30T15:56:58Z   orders-service      New size: 2; reason: All metrics below target
+2026-12-30T15:57:43Z   orders-service      New size: 4; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:58:44Z   orders-service      New size: 5; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:58:44Z   analytics-service   New size: 6; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:59:30Z   orders-service      New size: 6; reason: cpu resource utilization (percentage of request) above target
+2026-12-30T15:59:59Z   analytics-service   New size: 5; reason: All metrics below target
+2026-12-30T16:00:14Z   analytics-service   New size: 3; reason: All metrics below target
+2026-12-30T16:00:29Z   analytics-service   New size: 1; reason: All metrics below target
+2026-12-30T16:00:29Z   api-gateway         New size: 1; reason: All metrics below target
+2026-12-30T16:01:00Z   orders-service      New size: 4; reason: All metrics below target
+2026-12-30T16:01:15Z   orders-service      New size: 1; reason: All metrics below target

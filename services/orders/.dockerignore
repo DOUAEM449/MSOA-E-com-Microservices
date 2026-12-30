@@ -17,3 +17,5 @@ db/*.db-journal
 # Secrets and VCS
 .env
 .git/
+secrets/
+k8s/

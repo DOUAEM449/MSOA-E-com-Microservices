@@ -1,5 +1,7 @@
 """In-memory service addresses and the Gateway's registration endpoints."""
 
+import os
+import secrets
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Body, Request
@@ -35,6 +37,11 @@ def _is_http_url(address: str) -> bool:
 
 @router.post("/register")
 async def register_service(request: Request, body: object = Body(default=None)):
+    # Lab 9: whoever registers an address receives the JWTs sent to that service.
+    expected = os.getenv("REGISTRY_TOKEN", "")
+    received = request.headers.get("x-registry-token", "")
+    if expected and not secrets.compare_digest(received.encode(), expected.encode()):
+        return JSONResponse(status_code=403, content={"error": "A valid X-Registry-Token is required"})
     if not isinstance(body, dict):
         body = {}
     name = body.get("name")

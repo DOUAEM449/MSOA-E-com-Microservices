@@ -1,5 +1,5 @@
 # Lab 7 - Q2: Deployment of the Orders microservice (Douae)
-# Keeps 3 identical Pods of the image published in Lab 6 running at all times.
+# Keeps 3 identical Pods of the image published on Docker Hub running at all times.
 apiVersion: apps/v1                  # Q2a: Deployments are in the "apps" API group
 kind: Deployment
 metadata:
@@ -18,11 +18,13 @@ spec:
     spec:
       containers:
         - name: orders               # Q2e
-          image: douaemoussaoui1/orders-service:1.0   # Q2e: image pushed to Docker Hub in Lab 6
+          image: douaemoussaoui1/orders-service:3.0   # Q2e: image on Docker Hub (Lab 9)
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
-              containerPort: 8084    # Q2e: uvicorn listens on 8084 (Dockerfile CMD)
+              containerPort: 8084    # Q2e: HTTP, for the users (JWT)
+            - name: mtls
+              containerPort: 8444    # Lab 9: mTLS, for Payments and Shipping
           env:                       # Q2f: addresses of the services Orders calls
             - name: CATALOG_URL      # prices and names of the products (REST)
               value: http://catalog:8082
@@ -36,15 +38,34 @@ spec:
               value: kafka:9092
             - name: KAFKA_TOPIC
               value: ecommerce-events
-            - name: ORDERS_DB_PATH   # database on the volume shared by the 3 Pods (see below)
-              value: /data/orders.db
+            - name: ORDERS_DATABASE_URL   # Lab 8: PostgreSQL, see postgres.yaml
+              valueFrom:
+                secretKeyRef:
+                  name: orders-db
+                  key: url
+            - name: JWT_PUBLIC_KEY_FILE   # Lab 9: verifies the tokens of Auth
+              value: /etc/jwt/public.pem
+            - name: TLS_DIR               # Lab 9: mTLS server on 8444, and client of Inventory
+              value: /etc/tls
+            - name: PAYMENTS_REFUND_URL   # Payments 3.0: https://payments:8445 (mTLS)
+              value: http://payments:8085
           resources:                 # Q2g: measured with docker stats (see answers)
             requests:
-              cpu: 100m              # idle ~0.2 %, a few % under load
+              cpu: 200m              # Lab 9: the HPA compares the usage to this value
               memory: 96Mi           # measured 46 MiB idle and under load
             limits:
               cpu: 500m              # half a core: one busy Pod cannot starve its neighbours
               memory: 256Mi          # ~5x the measured value: room for the gRPC and Kafka buffers
+          lifecycle:
+            preStop:
+              exec:                  # Lab 9: 5 s for the cluster to stop sending requests to this Pod;
+                command: ["sleep", "5"]   # without it, requests fail when the HPA removes Pods
+          startupProbe:              # Lab 9: up to 60 s to start, the other probes wait. Without it,
+            httpGet:                 # a Pod added during a peak is slow and gets restarted.
+              path: /health
+              port: 8084
+            periodSeconds: 2
+            failureThreshold: 30
           readinessProbe:            # a Pod only receives traffic once it answers
             httpGet:
               path: /health
@@ -58,12 +79,16 @@ spec:
             initialDelaySeconds: 10
             periodSeconds: 10
           volumeMounts:
-            - name: orders-data
-              mountPath: /data
+            - name: jwt-public-key
+              mountPath: /etc/jwt
+              readOnly: true
+            - name: orders-tls
+              mountPath: /etc/tls
+              readOnly: true
       volumes:
-        # One SQLite file for the 3 Pods: an order created by one Pod can be read
-        # by the others (with one database per Pod, GET /api/orders/{id} would
-        # return 404 two times out of three). See pvc.yaml.
-        - name: orders-data
-          persistentVolumeClaim:
-            claimName: orders-data
+        - name: jwt-public-key
+          configMap:
+            name: jwt-public-key     # public key of Auth: not a secret
+        - name: orders-tls
+          secret:
+            secretName: orders-tls

@@ -1,4 +1,4 @@
-﻿apiVersion: apps/v1
+apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: inventory-deployment
@@ -16,7 +16,7 @@ spec:
     spec:
       containers:
         - name: inventory
-          image: amalguerdani/inventory-service:lab6
+          image: amalguerdani/inventory-service:lab9
           imagePullPolicy: Always
           ports:
             - name: http
@@ -26,18 +26,49 @@ spec:
               containerPort: 50051
               protocol: TCP
           env:
-            - name: INVENTORY_DB_PATH
-              value: /data/inventory.db
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: inventory-db
+                  key: url
+            - name: KAFKA_BOOTSTRAP_SERVERS   # StockChanged events
+              value: "kafka:9092"
+            - name: KAFKA_TOPIC
+              value: "ecommerce-events"
+            - name: JWT_PUBLIC_KEY_FILE      # Lab 9: public key of Auth
+              value: /etc/jwt/public.pem
+            - name: GRPC_TLS_DIR             # Lab 9: mTLS on port 50051
+              value: /etc/tls
+          volumeMounts:
+            - name: jwt-public-key
+              mountPath: /etc/jwt
+              readOnly: true
+            - name: inventory-tls
+              mountPath: /etc/tls
+              readOnly: true
+          readinessProbe:            # a Pod only receives traffic once it answers
+            httpGet:
+              path: /
+              port: 8083
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          livenessProbe:             # a Pod that stops answering is restarted
+            httpGet:
+              path: /
+              port: 8083
+            initialDelaySeconds: 15
+            periodSeconds: 10
           resources:
             requests:
-              cpu: "100m"
+              cpu: "200m"
               memory: "128Mi"
             limits:
               cpu: "500m"
               memory: "512Mi"
-          volumeMounts:
-            - name: inventory-data
-              mountPath: /data
       volumes:
-        - name: inventory-data
-          emptyDir: {}
+        - name: jwt-public-key
+          configMap:
+            name: jwt-public-key
+        - name: inventory-tls
+          secret:
+            secretName: inventory-tls
